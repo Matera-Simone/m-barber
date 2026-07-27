@@ -1,0 +1,90 @@
+import { z } from 'zod';
+
+const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function isValidTimezone(timezone: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Condiviso tra il form client (React Hook Form) e la Server Action: la
+// stessa validazione vale sui due lati, cosi' un cambiamento in un punto
+// non puo' disallinearsi dall'altro.
+// breakStart/breakEnd sono opzionali: stringa vuota significa "nessuna
+// pausa" (orario continuo, il caso di oggi), non un orario non ancora
+// compilato. Il form nativo manda comunque una stringa (mai undefined),
+// quindi il vuoto e' rappresentato da '' e non da .optional().
+const optionalTimeField = z
+  .string()
+  .regex(TIME_REGEX, 'Formato orario non valido (HH:MM)')
+  .or(z.literal(''));
+
+// "Quando sono disponibile": orari di apertura/chiusura, pausa pranzo e
+// giorni di chiusura rispondono alla stessa domanda, quindi si salvano
+// insieme — ma separatamente da assistantSettingsFormSchema, cosi' i due
+// blocchi della dashboard hanno un salvataggio isolato l'uno dall'altro.
+export const availabilityFormSchema = z
+  .object({
+    opensAt: z.string().regex(TIME_REGEX, 'Formato orario non valido (HH:MM)'),
+    closesAt: z.string().regex(TIME_REGEX, 'Formato orario non valido (HH:MM)'),
+    breakStart: optionalTimeField,
+    breakEnd: optionalTimeField,
+    closedWeekdays: z.array(z.number().int().min(1).max(7)),
+  })
+  .refine((data) => data.opensAt < data.closesAt, {
+    message: "L'orario di apertura deve precedere quello di chiusura",
+    path: ['closesAt'],
+  })
+  .refine((data) => (data.breakStart === '') === (data.breakEnd === ''), {
+    message: 'Indica sia inizio che fine della pausa, oppure lasciali entrambi vuoti',
+    path: ['breakEnd'],
+  })
+  .refine(
+    (data) =>
+      data.breakStart === '' ||
+      (data.opensAt < data.breakStart &&
+        data.breakStart < data.breakEnd &&
+        data.breakEnd < data.closesAt),
+    {
+      message: 'La pausa deve cadere interamente tra apertura e chiusura',
+      path: ['breakEnd'],
+    }
+  );
+
+export type AvailabilityFormValues = z.infer<typeof availabilityFormSchema>;
+
+// "Come si comporta il mio assistente": preavviso minimo e numero del
+// professionista restano in vista; nome, durata slot e fuso orario vivono
+// nelle impostazioni avanzate dello stesso form (stesso salvataggio,
+// diverso solo a schermo — non hanno una domanda propria tra le cinque).
+export const assistantSettingsFormSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Il nome è obbligatorio'),
+    slotGranularityMinutes: z.coerce
+      .number()
+      .int('Deve essere un numero intero')
+      .positive('Deve essere maggiore di zero'),
+    minNoticeHours: z.coerce.number().int('Deve essere un numero intero').min(0, 'Non può essere negativo'),
+    ownerPhoneNumber: z.string().trim(),
+    timezone: z.string().trim().min(1, 'Il fuso orario è obbligatorio'),
+  })
+  .refine((data) => isValidTimezone(data.timezone), {
+    message: 'Fuso orario non riconosciuto (es. Europe/Rome)',
+    path: ['timezone'],
+  });
+
+export type AssistantSettingsFormValues = z.infer<typeof assistantSettingsFormSchema>;
+
+export const serviceFormSchema = z.object({
+  name: z.string().trim().min(1, 'Il nome del servizio è obbligatorio'),
+  durationMinutes: z.coerce
+    .number()
+    .int('Deve essere un numero intero')
+    .positive('La durata deve essere maggiore di zero'),
+});
+
+export type ServiceFormValues = z.infer<typeof serviceFormSchema>;

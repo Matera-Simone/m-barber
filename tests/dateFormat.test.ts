@@ -1,0 +1,112 @@
+import {
+  formatDayHeader,
+  formatLocalDateTime,
+  formatRelativeTime,
+  toDayKey,
+  zonedTimeToUtcMillis,
+} from '@/lib/dateFormat';
+
+const TIMEZONE = 'Europe/Rome';
+
+describe('toDayKey', () => {
+  it('restituisce la data in formato YYYY-MM-DD nel fuso indicato', () => {
+    // 23:30 locale (CET, UTC+1) del 2026-01-14 e' ancora il 14 gennaio in
+    // Europe/Rome, pur essendo gia' il 15 in UTC: verifica che il confronto
+    // avvenga nel fuso del salone, non in UTC.
+    const date = new Date('2026-01-14T22:30:00Z');
+
+    expect(toDayKey(date, TIMEZONE)).toBe('2026-01-14');
+  });
+
+  it('due istanti nello stesso giorno locale producono la stessa chiave', () => {
+    const morning = new Date('2026-06-01T06:00:00Z');
+    const evening = new Date('2026-06-01T20:00:00Z');
+
+    expect(toDayKey(morning, TIMEZONE)).toBe(toDayKey(evening, TIMEZONE));
+  });
+});
+
+describe('formatDayHeader', () => {
+  it('antepone "Oggi," quando la chiave corrisponde al giorno corrente', () => {
+    const todayKey = toDayKey(new Date(), TIMEZONE);
+
+    expect(formatDayHeader(todayKey, TIMEZONE)).toMatch(/^Oggi, /);
+  });
+
+  it('per un giorno diverso da oggi non antepone "Oggi," e capitalizza il giorno della settimana', () => {
+    // Fissa: 2026-07-25 e' un sabato. Non deve mai coincidere con "oggi" nei
+    // test (a differenza di una data relativa a Date.now()).
+    const header = formatDayHeader('2026-07-25', TIMEZONE);
+
+    expect(header).not.toMatch(/^Oggi, /);
+    expect(header).toBe('Sabato 25 luglio');
+  });
+});
+
+describe('formatLocalDateTime', () => {
+  it('formatta data e ora nel fuso indicato', () => {
+    expect(formatLocalDateTime('2026-08-01T08:00:00Z', TIMEZONE)).toBe('01/08/2026, 10:00');
+  });
+});
+
+describe('zonedTimeToUtcMillis', () => {
+  it('converte un orario locale in UTC usando l-offset estivo (CEST, +2)', () => {
+    const millis = zonedTimeToUtcMillis('2026-07-25', '13:00:00', TIMEZONE);
+
+    expect(new Date(millis).toISOString()).toBe('2026-07-25T11:00:00.000Z');
+  });
+
+  it('converte un orario locale in UTC usando l-offset invernale (CET, +1)', () => {
+    const millis = zonedTimeToUtcMillis('2026-01-14', '13:00:00', TIMEZONE);
+
+    expect(new Date(millis).toISOString()).toBe('2026-01-14T12:00:00.000Z');
+  });
+});
+
+describe('formatRelativeTime', () => {
+  it('restituisce "mai" se non e mai arrivato nulla (null)', () => {
+    expect(formatRelativeTime(null, TIMEZONE)).toBe('mai');
+  });
+
+  it('restituisce "adesso" per un istante di meno di un minuto fa', () => {
+    const iso = new Date(Date.now() - 30_000).toISOString();
+
+    expect(formatRelativeTime(iso, TIMEZONE)).toBe('adesso');
+  });
+
+  it('restituisce i minuti al singolare', () => {
+    const iso = new Date(Date.now() - 1 * 60_000).toISOString();
+
+    expect(formatRelativeTime(iso, TIMEZONE)).toBe('1 minuto fa');
+  });
+
+  it('restituisce i minuti al plurale', () => {
+    const iso = new Date(Date.now() - 5 * 60_000).toISOString();
+
+    expect(formatRelativeTime(iso, TIMEZONE)).toBe('5 minuti fa');
+  });
+
+  it('restituisce le ore al singolare', () => {
+    const iso = new Date(Date.now() - 1 * 3_600_000).toISOString();
+
+    expect(formatRelativeTime(iso, TIMEZONE)).toBe('1 ora fa');
+  });
+
+  it('restituisce le ore al plurale', () => {
+    const iso = new Date(Date.now() - 2 * 3_600_000).toISOString();
+
+    expect(formatRelativeTime(iso, TIMEZONE)).toBe('2 ore fa');
+  });
+
+  it('restituisce i giorni al plurale', () => {
+    const iso = new Date(Date.now() - 3 * 86_400_000).toISOString();
+
+    expect(formatRelativeTime(iso, TIMEZONE)).toBe('3 giorni fa');
+  });
+
+  it('oltre la settimana torna alla data assoluta', () => {
+    const iso = new Date(Date.now() - 10 * 86_400_000).toISOString();
+
+    expect(formatRelativeTime(iso, TIMEZONE)).toBe(formatLocalDateTime(iso, TIMEZONE));
+  });
+});

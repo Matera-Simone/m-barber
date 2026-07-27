@@ -1,0 +1,687 @@
+// jest.mock viene "hoistato" sopra qualunque const dichiarata prima di lui
+// nello stesso file: i mock vanno quindi creati dentro la factory e
+// recuperati dopo con jest.requireMock, non referenziati da variabili
+// esterne (altrimenti e' un ReferenceError da temporal dead zone).
+jest.mock('@/lib/supabase', () => {
+  const mockInsert = jest.fn();
+  const mockOrder = jest.fn();
+  const mockGt = jest.fn(() => ({ order: mockOrder }));
+  // findActiveAppointments incatena .gt() prima di .order(); listConfirmedAppointments
+  // chiama .order() direttamente dopo il secondo .eq() — stesso mock, due percorsi.
+  const mockEqStatus = jest.fn(() => ({ gt: mockGt, order: mockOrder }));
+  const mockEqPhone = jest.fn(() => ({ eq: mockEqStatus }));
+  const mockSelect = jest.fn(() => ({ eq: mockEqPhone }));
+  const mockUpdateEq = jest.fn();
+  const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
+  const mockFrom = jest.fn(() => ({
+    insert: mockInsert,
+    select: mockSelect,
+    update: mockUpdate,
+  }));
+
+  return {
+    supabase: { from: mockFrom },
+    __mocks: {
+      mockFrom,
+      mockInsert,
+      mockOrder,
+      mockGt,
+      mockEqStatus,
+      mockEqPhone,
+      mockSelect,
+      mockUpdateEq,
+      mockUpdate,
+    },
+  };
+});
+
+import {
+  cancelAppointmentRecord,
+  findUniqueActiveAppointment,
+  groupUpcomingAppointmentsByDay,
+  insertAppointment,
+  listConfirmedAppointments,
+  updateAppointmentTime,
+} from '@/lib/appointments';
+import type { AppointmentListItem } from '@/lib/appointments';
+
+const {
+  mockFrom,
+  mockInsert,
+  mockOrder,
+  mockGt,
+  mockEqStatus,
+  mockEqPhone,
+  mockUpdateEq,
+  mockUpdate,
+} = jest.requireMock('@/lib/supabase').__mocks;
+
+describe('insertAppointment', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('inserisce la riga con status confirmed e restituisce true', async () => {
+    mockInsert.mockResolvedValue({ error: null });
+
+    const saved = await insertAppointment({
+      businessId: 'biz-1',
+      phoneNumber: '391234567890',
+      serviceName: 'Taglio',
+      durationMinutes: 30,
+      calendarEventId: 'evt-1',
+      startTime: '2026-08-01T10:00:00+02:00',
+      endTime: '2026-08-01T10:30:00+02:00',
+      clientName: 'Maria Rossi',
+    });
+
+    expect(saved).toBe(true);
+    expect(mockFrom).toHaveBeenCalledWith('appointments');
+    expect(mockInsert).toHaveBeenCalledWith({
+      business_id: 'biz-1',
+      phone_number: '391234567890',
+      service_name: 'Taglio',
+      duration_minutes: 30,
+      calendar_event_id: 'evt-1',
+      start_time: '2026-08-01T10:00:00+02:00',
+      end_time: '2026-08-01T10:30:00+02:00',
+      client_name: 'Maria Rossi',
+      status: 'confirmed',
+    });
+  });
+
+  it('non esplode se il salvataggio fallisce, lo logga e restituisce false', async () => {
+    mockInsert.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const saved = await insertAppointment({
+      businessId: 'biz-1',
+      phoneNumber: '391234567890',
+      serviceName: 'Taglio',
+      durationMinutes: 30,
+      calendarEventId: 'evt-1',
+      startTime: '2026-08-01T10:00:00+02:00',
+      endTime: '2026-08-01T10:30:00+02:00',
+      clientName: null,
+    });
+
+    expect(saved).toBe(false);
+  });
+});
+
+describe('findUniqueActiveAppointment', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('restituisce none se non ci sono appuntamenti confermati futuri', async () => {
+    mockOrder.mockResolvedValue({ data: [], error: null });
+
+    const result = await findUniqueActiveAppointment('391234567890');
+
+    expect(result).toEqual({ status: 'none' });
+    expect(mockEqPhone).toHaveBeenCalledWith('phone_number', '391234567890');
+    expect(mockEqStatus).toHaveBeenCalledWith('status', 'confirmed');
+  });
+
+  it('restituisce found con i dati mappati se ce n-e uno solo', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-01T10:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findUniqueActiveAppointment('391234567890');
+
+    expect(result).toEqual({
+      status: 'found',
+      appointment: {
+        id: 'appt-1',
+        serviceName: 'Taglio',
+        durationMinutes: 30,
+        calendarEventId: 'evt-1',
+        startTime: '2026-08-01T10:00:00+02:00',
+      },
+    });
+  });
+
+  it('restituisce ambiguous con la lista se ce ne sono piu di uno', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-01T10:00:00+02:00',
+        },
+        {
+          id: 'appt-2',
+          service_name: 'Barba',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-2',
+          start_time: '2026-08-02T10:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findUniqueActiveAppointment('391234567890');
+
+    // Le candidate sono i record completi, non formattati: la
+    // presentazione al modello (conversione di fuso orario inclusa) e'
+    // responsabilita' del chiamante, non di questa funzione.
+    expect(result).toEqual({
+      status: 'ambiguous',
+      candidates: [
+        {
+          id: 'appt-1',
+          serviceName: 'Taglio',
+          durationMinutes: 30,
+          calendarEventId: 'evt-1',
+          startTime: '2026-08-01T10:00:00+02:00',
+        },
+        {
+          id: 'appt-2',
+          serviceName: 'Barba',
+          durationMinutes: 30,
+          calendarEventId: 'evt-2',
+          startTime: '2026-08-02T10:00:00+02:00',
+        },
+      ],
+    });
+  });
+
+  it('restituisce none se la query fallisce, senza esplodere', async () => {
+    mockOrder.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await findUniqueActiveAppointment('391234567890');
+
+    expect(result).toEqual({ status: 'none' });
+  });
+
+  it('con piu di uno attivo, un appointmentRef che combacia (id) bypassa l-ambiguita e trova quello giusto', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-01T11:00:00+02:00',
+        },
+        {
+          id: 'appt-2',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-2',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    // Confronto per id, non per orario: nessun parsing di date o fuso
+    // orario coinvolto in questo match.
+    const result = await findUniqueActiveAppointment('391234567890', 'appt-2');
+
+    expect(result).toEqual({
+      status: 'found',
+      appointment: {
+        id: 'appt-2',
+        serviceName: 'Taglio',
+        durationMinutes: 30,
+        calendarEventId: 'evt-2',
+        startTime: '2026-08-01T12:00:00+02:00',
+      },
+    });
+  });
+
+  it('con piu di uno attivo, un appointmentRef che non combacia con nessun id ricade su ambiguous invece di scegliere a caso', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-01T11:00:00+02:00',
+        },
+        {
+          id: 'appt-2',
+          service_name: 'Barba',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-2',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findUniqueActiveAppointment('391234567890', 'appt-inesistente');
+
+    expect(result.status).toBe('ambiguous');
+  });
+
+  it('bug riprodotto: tre duplicati identici (stesso servizio, stesso orario) sono unresolvable, non ambiguous, gia al primo contatto', async () => {
+    const duplicateRow = (id: string, calendarEventId: string) => ({
+      id,
+      service_name: 'Taglio',
+      duration_minutes: 30,
+      calendar_event_id: calendarEventId,
+      start_time: '2026-08-01T12:00:00+02:00',
+    });
+    mockOrder.mockResolvedValue({
+      data: [
+        duplicateRow('appt-1', 'evt-1'),
+        duplicateRow('appt-2', 'evt-2'),
+        duplicateRow('appt-3', 'evt-3'),
+      ],
+      error: null,
+    });
+
+    const result = await findUniqueActiveAppointment('391234567890');
+
+    expect(result.status).toBe('unresolvable');
+    if (result.status === 'unresolvable') {
+      expect(result.candidates).toHaveLength(3);
+    }
+  });
+
+  it('un appointmentRef che isola una riga precisa resta unresolvable se quella riga fa parte di un gruppo di duplicati', async () => {
+    const duplicateRow = (id: string, calendarEventId: string) => ({
+      id,
+      service_name: 'Taglio',
+      duration_minutes: 30,
+      calendar_event_id: calendarEventId,
+      start_time: '2026-08-01T12:00:00+02:00',
+    });
+    mockOrder.mockResolvedValue({
+      data: [duplicateRow('appt-1', 'evt-1'), duplicateRow('appt-2', 'evt-2')],
+      error: null,
+    });
+
+    // L-id individua tecnicamente una riga precisa, ma non basta: un altro
+    // appuntamento attivo condivide esattamente servizio e orario.
+    const result = await findUniqueActiveAppointment('391234567890', 'appt-1');
+
+    expect(result.status).toBe('unresolvable');
+  });
+
+  it('caso misto: due duplicati piu uno diverso restano ambiguous (il diverso resta scegliibile in sicurezza)', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+        {
+          id: 'appt-2',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-2',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+        {
+          id: 'appt-3',
+          service_name: 'Barba',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-3',
+          start_time: '2026-08-02T09:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findUniqueActiveAppointment('391234567890');
+
+    expect(result.status).toBe('ambiguous');
+  });
+
+  it('caso misto: se il ref scelto ricade su uno dei due duplicati, diventa unresolvable', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+        {
+          id: 'appt-2',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-2',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+        {
+          id: 'appt-3',
+          service_name: 'Barba',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-3',
+          start_time: '2026-08-02T09:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findUniqueActiveAppointment('391234567890', 'appt-2');
+
+    expect(result.status).toBe('unresolvable');
+  });
+
+  it('caso misto: se il ref scelto e quello genuinamente diverso, resta found normalmente', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+        {
+          id: 'appt-2',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-2',
+          start_time: '2026-08-01T12:00:00+02:00',
+        },
+        {
+          id: 'appt-3',
+          service_name: 'Barba',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-3',
+          start_time: '2026-08-02T09:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findUniqueActiveAppointment('391234567890', 'appt-3');
+
+    expect(result).toEqual({
+      status: 'found',
+      appointment: {
+        id: 'appt-3',
+        serviceName: 'Barba',
+        durationMinutes: 30,
+        calendarEventId: 'evt-3',
+        startTime: '2026-08-02T09:00:00+02:00',
+      },
+    });
+  });
+});
+
+describe('updateAppointmentTime', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('aggiorna orario e durata della riga corretta e restituisce true', async () => {
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const saved = await updateAppointmentTime(
+      'appt-1',
+      '2026-08-03T16:00:00+02:00',
+      '2026-08-03T16:30:00+02:00',
+      30
+    );
+
+    expect(saved).toBe(true);
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        start_time: '2026-08-03T16:00:00+02:00',
+        end_time: '2026-08-03T16:30:00+02:00',
+        duration_minutes: 30,
+      })
+    );
+    expect(mockUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
+  });
+
+  it('non esplode se l-aggiornamento fallisce, lo logga e restituisce false', async () => {
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const saved = await updateAppointmentTime(
+      'appt-1',
+      '2026-08-03T16:00:00+02:00',
+      '2026-08-03T16:30:00+02:00',
+      30
+    );
+
+    expect(saved).toBe(false);
+  });
+});
+
+describe('cancelAppointmentRecord', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('imposta lo status a cancelled per la riga corretta e restituisce true', async () => {
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const saved = await cancelAppointmentRecord('appt-1');
+
+    expect(saved).toBe(true);
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled' }));
+    expect(mockUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
+  });
+
+  it('non esplode se la cancellazione fallisce, lo logga e restituisce false', async () => {
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const saved = await cancelAppointmentRecord('appt-1');
+
+    expect(saved).toBe(false);
+  });
+});
+
+describe('listConfirmedAppointments', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('mappa le righe in camelCase, filtrate per business e status, senza limite di tempo', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          phone_number: '391234567890',
+          client_name: 'Maria Rossi',
+          start_time: '2026-08-01T10:00:00+02:00',
+          end_time: '2026-08-01T10:30:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await listConfirmedAppointments('biz-1');
+
+    expect(mockFrom).toHaveBeenCalledWith('appointments');
+    expect(mockEqPhone).toHaveBeenCalledWith('business_id', 'biz-1');
+    expect(mockEqStatus).toHaveBeenCalledWith('status', 'confirmed');
+    // Nessun .gt() sul tempo: a differenza di findActiveAppointments, qui
+    // vogliamo anche lo storico, non solo gli appuntamenti futuri (il
+    // filtro "solo da oggi in poi" per l'agenda della dashboard e'
+    // responsabilita' di groupUpcomingAppointmentsByDay, non di questa
+    // funzione).
+    expect(mockGt).not.toHaveBeenCalled();
+    expect(result).toEqual([
+      {
+        id: 'appt-1',
+        serviceName: 'Taglio',
+        phoneNumber: '391234567890',
+        clientName: 'Maria Rossi',
+        startTime: '2026-08-01T10:00:00+02:00',
+        endTime: '2026-08-01T10:30:00+02:00',
+      },
+    ]);
+  });
+
+  it('restituisce clientName null per prenotazioni vecchie senza nome salvato', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          phone_number: '391234567890',
+          client_name: null,
+          start_time: '2026-08-01T10:00:00+02:00',
+          end_time: '2026-08-01T10:30:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await listConfirmedAppointments('biz-1');
+
+    expect(result[0].clientName).toBeNull();
+  });
+
+  it('restituisce un array vuoto se la query fallisce, senza esplodere', async () => {
+    mockOrder.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await listConfirmedAppointments('biz-1');
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('groupUpcomingAppointmentsByDay', () => {
+  const TIMEZONE = 'Europe/Rome';
+
+  function item(overrides: Partial<AppointmentListItem>): AppointmentListItem {
+    return {
+      id: 'appt-1',
+      serviceName: 'Taglio',
+      phoneNumber: '391234567890',
+      clientName: null,
+      startTime: '2026-08-01T10:00:00+02:00',
+      endTime: '2026-08-01T10:30:00+02:00',
+      ...overrides,
+    };
+  }
+
+  it('scarta i giorni passati e mantiene oggi e il futuro', () => {
+    const yesterday = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    const inTwoHours = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const tomorrow = new Date(Date.now() + 24 * 3_600_000).toISOString();
+
+    const result = groupUpcomingAppointmentsByDay(
+      [
+        item({ id: 'past', startTime: yesterday }),
+        item({ id: 'today', startTime: inTwoHours }),
+        item({ id: 'tomorrow', startTime: tomorrow }),
+      ],
+      TIMEZONE
+    );
+
+    const ids = result.flatMap((group) => group.appointments.map((a) => a.id));
+    expect(ids).not.toContain('past');
+    expect(ids).toEqual(expect.arrayContaining(['today', 'tomorrow']));
+  });
+
+  it('raggruppa per giorno crescente e ordina le prenotazioni di ogni giorno per orario crescente', () => {
+    const tomorrow = new Date(Date.now() + 24 * 3_600_000);
+    const tomorrowLate = new Date(tomorrow.getTime() + 3_600_000).toISOString();
+    const tomorrowEarly = tomorrow.toISOString();
+    const dayAfter = new Date(Date.now() + 48 * 3_600_000).toISOString();
+
+    const result = groupUpcomingAppointmentsByDay(
+      [
+        item({ id: 'day2', startTime: dayAfter }),
+        item({ id: 'day1-late', startTime: tomorrowLate }),
+        item({ id: 'day1-early', startTime: tomorrowEarly }),
+      ],
+      TIMEZONE
+    );
+
+    expect(result).toHaveLength(2);
+    expect(result[0].appointments.map((a) => a.id)).toEqual(['day1-early', 'day1-late']);
+    expect(result[1].appointments.map((a) => a.id)).toEqual(['day2']);
+    expect(result[0].dayKey < result[1].dayKey).toBe(true);
+  });
+
+  it('restituisce un array vuoto se non ci sono prenotazioni future', () => {
+    const yesterday = new Date(Date.now() - 24 * 3_600_000).toISOString();
+
+    const result = groupUpcomingAppointmentsByDay([item({ startTime: yesterday })], TIMEZONE);
+
+    expect(result).toEqual([]);
+  });
+
+  it('bug riprodotto: due prenotazioni con stesso telefono, servizio e orario sono marcate isDuplicate', () => {
+    const sharedStart = new Date(Date.now() + 3 * 3_600_000).toISOString();
+
+    const result = groupUpcomingAppointmentsByDay(
+      [
+        item({ id: 'dup-1', phoneNumber: '391111111111', serviceName: 'Taglio', startTime: sharedStart }),
+        item({ id: 'dup-2', phoneNumber: '391111111111', serviceName: 'Taglio', startTime: sharedStart }),
+      ],
+      TIMEZONE
+    );
+
+    const flagged = result.flatMap((g) => g.appointments).map((a) => [a.id, a.isDuplicate]);
+    expect(flagged).toEqual(
+      expect.arrayContaining([
+        ['dup-1', true],
+        ['dup-2', true],
+      ])
+    );
+  });
+
+  it('non marca come duplicato un appuntamento senza corrispondenza esatta di telefono+servizio+orario', () => {
+    const sharedStart = new Date(Date.now() + 3 * 3_600_000).toISOString();
+
+    const result = groupUpcomingAppointmentsByDay(
+      [
+        item({ id: 'a1', phoneNumber: '391111111111', serviceName: 'Taglio', startTime: sharedStart }),
+        item({ id: 'a2', phoneNumber: '391111111111', serviceName: 'Barba', startTime: sharedStart }),
+        item({
+          id: 'a3',
+          phoneNumber: '392222222222',
+          serviceName: 'Taglio',
+          startTime: new Date(Date.now() + 4 * 3_600_000).toISOString(),
+        }),
+      ],
+      TIMEZONE
+    );
+
+    const flagged = result.flatMap((g) => g.appointments).map((a) => [a.id, a.isDuplicate]);
+    expect(flagged).toEqual(
+      expect.arrayContaining([
+        ['a1', false],
+        ['a2', false],
+        ['a3', false],
+      ])
+    );
+  });
+
+  it('un duplicato nel passato non fa scattare isDuplicate su una prenotazione futura genuina', () => {
+    const pastDuplicateStart = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const futureStart = new Date(Date.now() + 3 * 3_600_000).toISOString();
+
+    const result = groupUpcomingAppointmentsByDay(
+      [
+        item({ id: 'past', phoneNumber: '391111111111', serviceName: 'Taglio', startTime: pastDuplicateStart }),
+        item({ id: 'future', phoneNumber: '391111111111', serviceName: 'Taglio', startTime: futureStart }),
+      ],
+      TIMEZONE
+    );
+
+    const future = result.flatMap((g) => g.appointments).find((a) => a.id === 'future');
+    expect(future?.isDuplicate).toBe(false);
+  });
+});

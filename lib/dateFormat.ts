@@ -1,0 +1,95 @@
+// Orario formattato nel fuso orario locale del salone, per la
+// visualizzazione (al modello o alla dashboard) — mai per essere
+// re-interpretato o ricalcolato. Intl.DateTimeFormat applica da solo
+// l'ora legale/solare corretta per la data specifica, senza calcolo
+// manuale di offset.
+export function formatLocalDateTime(iso: string, timezone: string): string {
+  return new Date(iso).toLocaleString('it-IT', {
+    timeZone: timezone,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+// Chiave "YYYY-MM-DD" per confrontare due istanti per giorno nel fuso del
+// salone senza calcolare un istante di mezzanotte a mano (che richiederebbe
+// conoscere l'offset esatto, variabile con l'ora legale): il confronto
+// avviene per stringa, non per timestamp.
+export function toDayKey(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+// Intestazione leggibile per un gruppo di prenotazioni dello stesso giorno,
+// es. "Oggi, venerdi 25 luglio" oppure "Venerdi 25 luglio". dayKey e' nel
+// formato di toDayKey (fuso del salone); l'ancora a mezzogiorno UTC evita
+// che formattare quella data in un altro fuso orario la faccia scivolare
+// sul giorno precedente o successivo.
+export function formatDayHeader(dayKey: string, timezone: string): string {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  const anchor = new Date(Date.UTC(year, month - 1, day, 12));
+
+  const formatted = anchor.toLocaleDateString('it-IT', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: timezone,
+  });
+  const capitalized = formatted.charAt(0).toUpperCase() + formatted.slice(1);
+
+  const todayKey = toDayKey(new Date(), timezone);
+  return dayKey === todayKey ? `Oggi, ${formatted}` : capitalized;
+}
+
+// Converte un orario "locale" (dayKey + time, nel fuso del salone) nel
+// corrispondente istante UTC in millisecondi — serve per confrontare la
+// pausa pranzo del salone (configurata come orario di parete, es. "13:00")
+// con un intervallo richiesto (in UTC/ISO) sulla stessa base numerica.
+// Tecnica: costruiamo un istante "ingenuo" come se dayKey+time fossero
+// gia' UTC, poi misuriamo di quanto quell'istante appare spostato se
+// interpretato nel fuso del salone — la differenza e' l'offset da
+// applicare. Intl calcola da solo l'offset corretto per quella data
+// specifica (inclusa l'ora legale): nessun calcolo manuale di un offset
+// fisso, che sarebbe sbagliato meta' dell'anno.
+export function zonedTimeToUtcMillis(dayKey: string, time: string, timezone: string): number {
+  const naive = new Date(`${dayKey}T${time}Z`);
+  const inZone = new Date(naive.toLocaleString('en-US', { timeZone: timezone }));
+  const inUtc = new Date(naive.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return naive.getTime() + (inUtc.getTime() - inZone.getTime());
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+// Tempo relativo in italiano per il pannello di stato ("2 ore fa"): solo
+// per un istante passato recente, non per date arbitrarie — oltre la
+// settimana torna alla data assoluta, dove "relativo" smetterebbe di
+// essere piu' leggibile di una data vera. null (mai successo) diventa
+// "mai", non un errore.
+export function formatRelativeTime(iso: string | null, timezone: string): string {
+  if (!iso) return 'mai';
+
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (diffMs < MINUTE_MS) return 'adesso';
+  if (diffMs < HOUR_MS) {
+    const minutes = Math.floor(diffMs / MINUTE_MS);
+    return `${minutes} minut${minutes === 1 ? 'o' : 'i'} fa`;
+  }
+  if (diffMs < DAY_MS) {
+    const hours = Math.floor(diffMs / HOUR_MS);
+    return `${hours} or${hours === 1 ? 'a' : 'e'} fa`;
+  }
+  if (diffMs < 7 * DAY_MS) {
+    const days = Math.floor(diffMs / DAY_MS);
+    return `${days} giorn${days === 1 ? 'o' : 'i'} fa`;
+  }
+  return formatLocalDateTime(iso, timezone);
+}

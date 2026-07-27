@@ -1,0 +1,295 @@
+import { toDayKey } from './dateFormat';
+import { supabase } from './supabase';
+
+const APPOINTMENTS_TABLE = 'appointments';
+
+export interface AppointmentRecord {
+  id: string;
+  serviceName: string;
+  durationMinutes: number;
+  calendarEventId: string;
+  startTime: string;
+}
+
+/**
+ * Restituisce true/false invece di limitarsi a loggare: se questa scrittura
+ * fallisce dopo che il calendario ha gia' accettato l'appuntamento, il
+ * chiamante deve saperlo per avvisare il professionista — l'evento
+ * esisterebbe solo su Calendar, invisibile a reschedule/cancel che cercano
+ * per numero di telefono in questa tabella.
+ */
+export async function insertAppointment(params: {
+  businessId: string;
+  phoneNumber: string;
+  serviceName: string;
+  durationMinutes: number;
+  calendarEventId: string;
+  startTime: string;
+  endTime: string;
+  // Fotografia del nome al momento della prenotazione, come gia' facciamo
+  // per servizio e durata: null per i clienti il cui nome non e' (ancora)
+  // noto non dovrebbe piu' succedere una volta attivo il cancello su
+  // book_appointment, ma il campo resta nullable per le righe gia' esistenti.
+  clientName: string | null;
+}): Promise<boolean> {
+  const { error } = await supabase.from(APPOINTMENTS_TABLE).insert({
+    business_id: params.businessId,
+    phone_number: params.phoneNumber,
+    service_name: params.serviceName,
+    duration_minutes: params.durationMinutes,
+    calendar_event_id: params.calendarEventId,
+    start_time: params.startTime,
+    end_time: params.endTime,
+    client_name: params.clientName,
+    status: 'confirmed',
+  });
+
+  if (error) {
+    console.error("Errore nel salvare l'appuntamento su Supabase:", error);
+    return false;
+  }
+  return true;
+}
+
+async function findActiveAppointments(phoneNumber: string): Promise<AppointmentRecord[]> {
+  const { data, error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .select('id, service_name, duration_minutes, calendar_event_id, start_time')
+    .eq('phone_number', phoneNumber)
+    .eq('status', 'confirmed')
+    .gt('start_time', new Date().toISOString())
+    .order('start_time', { ascending: true });
+
+  if (error) {
+    console.error('Errore nel cercare gli appuntamenti su Supabase:', error);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    serviceName: row.service_name,
+    durationMinutes: row.duration_minutes,
+    calendarEventId: row.calendar_event_id,
+    startTime: row.start_time,
+  }));
+}
+
+export type AppointmentLookupResult =
+  | { status: 'none' }
+  | { status: 'ambiguous'; candidates: AppointmentRecord[] }
+  // Due o piu' appuntamenti attivi condividono esattamente servizio e
+  // orario (es. duplicati creati da un bug di deduplicazione a monte):
+  // indistinguibili in una conversazione, nessuna domanda di chiarimento
+  // potrebbe mai isolarne uno con genuina certezza. Distinto da
+  // 'ambiguous' apposta, cosi' il chiamante non tenta una disambiguazione
+  // strutturalmente impossibile e sa di dover escalare onestamente.
+  | { status: 'unresolvable'; candidates: AppointmentRecord[] }
+  | { status: 'found'; appointment: AppointmentRecord };
+
+function duplicateGroup(
+  appointments: AppointmentRecord[],
+  target: AppointmentRecord
+): AppointmentRecord[] {
+  return appointments.filter(
+    (a) =>
+      a.serviceName === target.serviceName &&
+      new Date(a.startTime).getTime() === new Date(target.startTime).getTime()
+  );
+}
+
+/**
+ * Il cliente non specifica MAI un id di appuntamento: reschedule/cancel lo
+ * cercano per numero di telefono. Zero o piu' di un risultato non bastano
+ * per agire da soli — il chiamante decide cosa dire al cliente in questi
+ * due casi, qui restituiamo solo il fatto (le candidate complete, non gia'
+ * formattate: la presentazione al modello — inclusa la conversione di
+ * fuso orario per la visualizzazione — spetta al chiamante, che conosce la
+ * configurazione del salone).
+ *
+ * appointmentRef e' l'id che il cliente ha gia' disambiguato in un turno
+ * precedente (quando ne aveva piu' di uno attivo): confronto esatto per
+ * stringa, nessun parsing di date o fuso orario coinvolto. Se combacia con
+ * esattamente un appuntamento, lo restituiamo direttamente, bypassando
+ * l'ambiguita'. Se non combacia con nulla (es. riferimento non valido),
+ * ricadiamo sulla logica generale invece di bloccarci silenziosamente.
+ *
+ * In entrambi i punti (con o senza appointmentRef) controlliamo anche se
+ * l'appuntamento risolto fa parte di un gruppo di duplicati (stesso
+ * servizio, stesso orario): anche se l'id isola tecnicamente una riga
+ * precisa, non abbiamo modo di sapere se la scelta del modello riflette
+ * davvero l'intenzione del cliente o e' solo un tentativo — nessuna
+ * domanda in chat potrebbe mai confermarlo con certezza, quindi e' piu'
+ * sicuro dichiararlo esplicitamente irrisolvibile che agire in autonomia.
+ */
+export async function findUniqueActiveAppointment(
+  phoneNumber: string,
+  appointmentRef?: string
+): Promise<AppointmentLookupResult> {
+  const appointments = await findActiveAppointments(phoneNumber);
+
+  if (appointmentRef) {
+    const matching = appointments.filter((a) => a.id === appointmentRef);
+    if (matching.length === 1) {
+      const group = duplicateGroup(appointments, matching[0]);
+      if (group.length > 1) {
+        return { status: 'unresolvable', candidates: group };
+      }
+      return { status: 'found', appointment: matching[0] };
+    }
+  }
+
+  if (appointments.length === 0) return { status: 'none' };
+  if (appointments.length > 1) {
+    // Se TUTTI gli appuntamenti attivi sono duplicati tra loro, non ha
+    // senso nemmeno tentare una domanda di chiarimento (nessun dettaglio
+    // potrebbe differenziarli per il cliente): meglio dichiararlo
+    // irrisolvibile subito. Se invece e' un caso misto (es. due duplicati
+    // piu' uno diverso), l'ambiguita' resta gestibile — se la scelta del
+    // cliente finisce comunque su uno dei due duplicati, il controllo
+    // sopra (via appointmentRef, in un turno successivo) lo intercettera'.
+    if (duplicateGroup(appointments, appointments[0]).length === appointments.length) {
+      return { status: 'unresolvable', candidates: appointments };
+    }
+    return { status: 'ambiguous', candidates: appointments };
+  }
+  return { status: 'found', appointment: appointments[0] };
+}
+
+// Stesso motivo di insertAppointment: se questa scrittura fallisce dopo che
+// il calendario ha gia' accettato lo spostamento/la cancellazione, il
+// chiamante deve saperlo per avvisare il professionista — questa tabella
+// resterebbe disallineata rispetto a Calendar.
+export async function updateAppointmentTime(
+  id: string,
+  startTime: string,
+  endTime: string,
+  durationMinutes: number
+): Promise<boolean> {
+  const { error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .update({
+      start_time: startTime,
+      end_time: endTime,
+      duration_minutes: durationMinutes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id);
+
+  if (error) {
+    console.error("Errore nell'aggiornare l'appuntamento su Supabase:", error);
+    return false;
+  }
+  return true;
+}
+
+export async function cancelAppointmentRecord(id: string): Promise<boolean> {
+  const { error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('id', id);
+
+  if (error) {
+    console.error("Errore nel cancellare l'appuntamento su Supabase:", error);
+    return false;
+  }
+  return true;
+}
+
+export interface AppointmentListItem {
+  id: string;
+  serviceName: string;
+  phoneNumber: string;
+  clientName: string | null;
+  startTime: string;
+  endTime: string;
+}
+
+// Per la dashboard: elenco di sola lettura, nessun filtro sul tempo qui (a
+// differenza di findActiveAppointments, che serve al motore per
+// reschedule/cancel e guarda solo il futuro) — il filtro "solo da oggi in
+// poi" per l'agenda della dashboard e' responsabilita' di
+// groupUpcomingAppointmentsByDay, non di questa funzione, perche' richiede
+// il fuso orario del salone per essere corretto.
+export async function listConfirmedAppointments(businessId: string): Promise<AppointmentListItem[]> {
+  const { data, error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .select('id, service_name, phone_number, client_name, start_time, end_time')
+    .eq('business_id', businessId)
+    .eq('status', 'confirmed')
+    .order('start_time', { ascending: true });
+
+  if (error) {
+    console.error('Errore nel caricare le prenotazioni su Supabase:', error);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    serviceName: row.service_name,
+    phoneNumber: row.phone_number,
+    clientName: row.client_name ?? null,
+    startTime: row.start_time,
+    endTime: row.end_time,
+  }));
+}
+
+export interface AppointmentDayGroup {
+  dayKey: string;
+  appointments: (AppointmentListItem & { isDuplicate: boolean })[];
+}
+
+// Stesso telefono, stesso servizio, stesso orario esatto su piu' righe
+// confermate non e' una coincidenza legittima: e' il segnale di un
+// probabile duplicato (es. lo stesso bug di deduplicazione dei messaggi in
+// ingresso gia' corretto altrove). Il confronto e' scoped al set passato
+// (le sole prenotazioni imminenti che la dashboard mostra), non a tutto lo
+// storico: un duplicato che il professionista non vede non ha bisogno di
+// essere segnalato qui.
+function isDuplicateWithin(
+  appointment: AppointmentListItem,
+  all: AppointmentListItem[]
+): boolean {
+  return all.some(
+    (other) =>
+      other.id !== appointment.id &&
+      other.phoneNumber === appointment.phoneNumber &&
+      other.serviceName === appointment.serviceName &&
+      new Date(other.startTime).getTime() === new Date(appointment.startTime).getTime()
+  );
+}
+
+// Raggruppa per l'agenda della dashboard: solo i giorni da oggi in poi
+// (incluso oggi), ordinati per giorno crescente e con le prenotazioni di
+// ogni giorno ordinate per orario crescente. Confronto per chiave
+// "YYYY-MM-DD" nel fuso del salone (toDayKey), non per istante: evita di
+// dover calcolare a mano la mezzanotte locale, che richiederebbe conoscere
+// l'offset esatto del fuso in quella data (variabile con l'ora legale).
+export function groupUpcomingAppointmentsByDay(
+  appointments: AppointmentListItem[],
+  timezone: string
+): AppointmentDayGroup[] {
+  const todayKey = toDayKey(new Date(), timezone);
+  const upcoming = appointments.filter(
+    (appointment) => toDayKey(new Date(appointment.startTime), timezone) >= todayKey
+  );
+
+  const groups = new Map<string, AppointmentListItem[]>();
+  for (const appointment of upcoming) {
+    const dayKey = toDayKey(new Date(appointment.startTime), timezone);
+    const bucket = groups.get(dayKey);
+    if (bucket) {
+      bucket.push(appointment);
+    } else {
+      groups.set(dayKey, [appointment]);
+    }
+  }
+
+  return Array.from(groups.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([dayKey, items]) => ({
+      dayKey,
+      appointments: [...items]
+        .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+        .map((item) => ({ ...item, isDuplicate: isDuplicateWithin(item, upcoming) })),
+    }));
+}

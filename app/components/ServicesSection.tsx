@@ -1,0 +1,108 @@
+import { createServiceAction, deleteServiceAction, updateServiceAction } from '@/app/actions';
+import type { ServiceRecord } from '@/lib/services';
+
+const inputClassName =
+  'mt-1 block rounded-lg border border-hairline bg-paper px-3 py-1.5 text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+const fieldLabelClassName = 'block text-xs font-medium text-ink/60';
+
+export default function ServicesSection({ services }: { services: ServiceRecord[] }) {
+  return (
+    <div className="space-y-6">
+      {services.length === 0 && <p className="text-sm text-ink/60">Nessun servizio configurato.</p>}
+
+      {services.length > 0 && (
+        <ul className="divide-y divide-hairline rounded-xl border border-hairline">
+          {services.map((service) => (
+            <li key={service.id} className="flex flex-wrap items-end gap-3 p-5 sm:p-6">
+              <form
+                action={updateServiceAction.bind(null, service.id)}
+                className="flex flex-wrap items-end gap-3"
+              >
+                <div>
+                  <label htmlFor={`name-${service.id}`} className={fieldLabelClassName}>
+                    Nome
+                  </label>
+                  <input
+                    id={`name-${service.id}`}
+                    name="name"
+                    type="text"
+                    defaultValue={service.name}
+                    required
+                    className={inputClassName}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`durationMinutes-${service.id}`} className={fieldLabelClassName}>
+                    Durata (minuti)
+                  </label>
+                  <input
+                    id={`durationMinutes-${service.id}`}
+                    name="durationMinutes"
+                    type="number"
+                    min={1}
+                    defaultValue={service.durationMinutes}
+                    required
+                    className={`${inputClassName} w-28`}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-rust px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
+                >
+                  Salva
+                </button>
+              </form>
+              <form action={deleteServiceAction.bind(null, service.id)}>
+                <button
+                  type="submit"
+                  className="rounded-lg border border-brick px-3.5 py-1.5 text-sm font-medium text-brick transition-colors hover:bg-brick hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brick focus-visible:ring-offset-2"
+                >
+                  Elimina
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form
+        action={createServiceAction}
+        className="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-hairline p-5 sm:p-6"
+      >
+        <div>
+          <label htmlFor="new-service-name" className={fieldLabelClassName}>
+            Nuovo servizio
+          </label>
+          <input
+            id="new-service-name"
+            name="name"
+            type="text"
+            placeholder="es. Taglio"
+            required
+            className={inputClassName}
+          />
+        </div>
+        <div>
+          <label htmlFor="new-service-duration" className={fieldLabelClassName}>
+            Durata (minuti)
+          </label>
+          <input
+            id="new-service-duration"
+            name="durationMinutes"
+            type="number"
+            min={1}
+            placeholder="30"
+            required
+            className={`${inputClassName} w-28`}
+          />
+        </div>
+        <button
+          type="submit"
+          className="rounded-lg bg-rust px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
+        >
+          Aggiungi
+        </button>
+      </form>
+    </div>
+  );
+}

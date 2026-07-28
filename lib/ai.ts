@@ -1048,7 +1048,13 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
           forcedFinalReply = NEEDS_CLIENT_NAME_CUSTOMER_REPLY;
         } else if (hasGenuineConfirmation) {
           const end = addMinutesIso(start, service.durationMinutes);
-          const outcome = await bookAppointment(start, end, summary);
+          // Il telefono va nella descrizione, non nel titolo (che resta
+          // quello composto dal modello in summary): e' un dato strutturato
+          // che abbiamo gia', non c'e' motivo di fidarsi del modello per
+          // includerlo. from arriva da WhatsApp come sole cifre (senza
+          // '+'), lo aggiungiamo qui per leggibilita' su Calendar.
+          const description = `Cliente: +${from} · Prenotato via WhatsApp`;
+          const outcome = await bookAppointment(start, end, summary, description);
 
           if (outcome.success) {
             const saved = await insertAppointment({

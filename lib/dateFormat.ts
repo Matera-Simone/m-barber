@@ -27,25 +27,41 @@ export function toDayKey(date: Date, timezone: string): string {
   }).format(date);
 }
 
-// Intestazione leggibile per un gruppo di prenotazioni dello stesso giorno,
-// es. "Oggi, venerdi 25 luglio" oppure "Venerdi 25 luglio". dayKey e' nel
-// formato di toDayKey (fuso del salone); l'ancora a mezzogiorno UTC evita
-// che formattare quella data in un altro fuso orario la faccia scivolare
-// sul giorno precedente o successivo.
-export function formatDayHeader(dayKey: string, timezone: string): string {
+// "venerdi 25 luglio", minuscolo (come lo restituisce Intl in italiano):
+// nucleo di formattazione condiviso tra formatDayHeader (che aggiunge
+// "Oggi," e la maiuscola per un'intestazione autonoma) e formatDateList
+// (usato inline in una frase, dove la minuscola e' quella corretta).
+// L'ancora a mezzogiorno UTC evita che formattare quella data in un altro
+// fuso orario la faccia scivolare sul giorno precedente o successivo.
+function formatDayLabel(dayKey: string, timezone: string): string {
   const [year, month, day] = dayKey.split('-').map(Number);
   const anchor = new Date(Date.UTC(year, month - 1, day, 12));
 
-  const formatted = anchor.toLocaleDateString('it-IT', {
+  return anchor.toLocaleDateString('it-IT', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     timeZone: timezone,
   });
+}
+
+// Intestazione leggibile per un gruppo di prenotazioni dello stesso giorno,
+// es. "Oggi, venerdi 25 luglio" oppure "Venerdi 25 luglio".
+export function formatDayHeader(dayKey: string, timezone: string): string {
+  const formatted = formatDayLabel(dayKey, timezone);
   const capitalized = formatted.charAt(0).toUpperCase() + formatted.slice(1);
 
   const todayKey = toDayKey(new Date(), timezone);
   return dayKey === todayKey ? `Oggi, ${formatted}` : capitalized;
+}
+
+// Elenco di date per una frase inline (es. l'avviso duplicati sulla
+// dashboard: "Rilevati 2 possibili doppioni (venerdi 25 luglio, sabato 26
+// luglio)"), non un'intestazione autonoma: niente maiuscola, niente
+// prefisso "Oggi,". dayKeys viene deduplicato e ordinato prima di formattare.
+export function formatDateList(dayKeys: string[], timezone: string): string {
+  const unique = Array.from(new Set(dayKeys)).sort();
+  return unique.map((key) => formatDayLabel(key, timezone)).join(', ');
 }
 
 // Converte un orario "locale" (dayKey + time, nel fuso del salone) nel

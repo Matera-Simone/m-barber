@@ -1,4 +1,5 @@
 import {
+  formatDateList,
   formatDayHeader,
   formatLocalDateTime,
   formatRelativeTime,
@@ -108,5 +109,22 @@ describe('formatRelativeTime', () => {
     const iso = new Date(Date.now() - 10 * 86_400_000).toISOString();
 
     expect(formatRelativeTime(iso, TIMEZONE)).toBe(formatLocalDateTime(iso, TIMEZONE));
+  });
+});
+
+describe('formatDateList', () => {
+  it('formatta una singola data in minuscolo, senza "Oggi," ne maiuscola', () => {
+    // Fissa: 2026-07-25 e' un sabato, mai "oggi" nei test.
+    expect(formatDateList(['2026-07-25'], TIMEZONE)).toBe('sabato 25 luglio');
+  });
+
+  it('unisce piu date con una virgola, in ordine crescente', () => {
+    expect(formatDateList(['2026-07-26', '2026-07-25'], TIMEZONE)).toBe(
+      'sabato 25 luglio, domenica 26 luglio'
+    );
+  });
+
+  it('deduplica le date ripetute', () => {
+    expect(formatDateList(['2026-07-25', '2026-07-25'], TIMEZONE)).toBe('sabato 25 luglio');
   });
 });

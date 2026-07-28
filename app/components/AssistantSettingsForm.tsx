@@ -8,8 +8,12 @@ import { updateAssistantSettingsAction } from '@/app/actions';
 import type { BusinessRecord } from '@/lib/businesses';
 import { assistantSettingsFormSchema, type AssistantSettingsFormValues } from '@/lib/schemas';
 
+// text-base (16px) sotto sm, non text-sm: sotto i 16px iOS Safari zooma
+// automaticamente l'intera pagina quando si tocca un input — bug reale
+// verificato, la dashboard sembrava "rotta" su iPhone appena si toccava
+// un campo, non per overflow ma per questo zoom automatico del browser.
 const inputClassName =
-  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
 const labelClassName = 'block text-sm font-medium text-ink/80';
 const errorClassName = 'mt-1 text-sm text-brick';
 

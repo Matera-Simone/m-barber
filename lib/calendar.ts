@@ -16,6 +16,21 @@ export function intervalsOverlap(aStart: number, aEnd: number, bStart: number, b
   return aStart < bEnd && bStart < aEnd;
 }
 
+// Link per aprire il calendario collegato in una nuova scheda (dashboard,
+// blocco Home): 'primary' e' il calendario del professionista stesso (lo
+// stesso account Google dietro l'OAuth server-side), quindi il link
+// generico basta. Se in futuro GOOGLE_CALENDAR_ID diventasse un id
+// specifico (es. multi-tenant), lo includiamo come parametro cid per
+// aprire quel calendario preciso invece di quello dell'account loggato nel
+// browser.
+export function getGoogleCalendarUrl(): string {
+  const calendarId = process.env.GOOGLE_CALENDAR_ID;
+  if (calendarId && calendarId !== 'primary') {
+    return `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(calendarId)}`;
+  }
+  return 'https://calendar.google.com/calendar/r';
+}
+
 /**
  * Verifica reale della connessione a Google Calendar: una lettura minima
  * del calendario configurato. Se il refresh token e' stato revocato o e'
@@ -87,7 +102,8 @@ type BookAppointmentResult =
 export async function bookAppointment(
   startISO: string,
   endISO: string,
-  summary: string
+  summary: string,
+  description: string
 ): Promise<BookAppointmentResult> {
   const calendar = getCalendarClient();
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
@@ -97,6 +113,7 @@ export async function bookAppointment(
       calendarId,
       requestBody: {
         summary,
+        description,
         start: { dateTime: startISO },
         end: { dateTime: endISO },
       },

@@ -29,8 +29,47 @@ import {
   cancelAppointment,
   checkAvailability,
   checkCalendarConnection,
+  getGoogleCalendarUrl,
   rescheduleAppointment,
 } from '@/lib/calendar';
+
+describe('getGoogleCalendarUrl', () => {
+  const originalCalendarId = process.env.GOOGLE_CALENDAR_ID;
+
+  afterEach(() => {
+    // process.env.X = undefined lo trasforma nella stringa "undefined"
+    // invece di rimuoverlo (una vera trappola di Node): se il valore
+    // originale non era impostato, va cancellato con delete, non
+    // riassegnato — altrimenti checkAvailability piu' sotto in questo
+    // stesso file leggerebbe un calendarId letterale "undefined" invece
+    // di 'primary', rompendo silenziosamente i suoi test.
+    if (originalCalendarId === undefined) {
+      delete process.env.GOOGLE_CALENDAR_ID;
+    } else {
+      process.env.GOOGLE_CALENDAR_ID = originalCalendarId;
+    }
+  });
+
+  it('restituisce il link generico quando il calendario e "primary" (il caso di oggi, single-tenant)', () => {
+    process.env.GOOGLE_CALENDAR_ID = 'primary';
+
+    expect(getGoogleCalendarUrl()).toBe('https://calendar.google.com/calendar/r');
+  });
+
+  it('restituisce il link generico quando la env var non e impostata', () => {
+    delete process.env.GOOGLE_CALENDAR_ID;
+
+    expect(getGoogleCalendarUrl()).toBe('https://calendar.google.com/calendar/r');
+  });
+
+  it('include l-id specifico come parametro cid quando configurato un calendario diverso da primary', () => {
+    process.env.GOOGLE_CALENDAR_ID = 'salone-mario@group.calendar.google.com';
+
+    expect(getGoogleCalendarUrl()).toBe(
+      'https://calendar.google.com/calendar/r?cid=salone-mario%40group.calendar.google.com'
+    );
+  });
+});
 
 describe('checkCalendarConnection', () => {
   beforeEach(() => {
@@ -155,12 +194,34 @@ describe('bookAppointment', () => {
     const result = await bookAppointment(
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
-      'Taglio - Mario Rossi'
+      'Taglio - Mario Rossi',
+      'Cliente: +391234567890 · Prenotato via WhatsApp'
     );
 
     expect(result).toEqual({ success: true, eventId: 'evt-123' });
     expect(mockEventsGet).toHaveBeenCalledWith(
       expect.objectContaining({ eventId: 'evt-123' })
+    );
+  });
+
+  it('include il telefono nella descrizione dell-evento, separato dal titolo', async () => {
+    mockEventsInsert.mockResolvedValue({ data: { id: 'evt-123' } });
+    mockEventsGet.mockResolvedValue({ data: { status: 'confirmed' } });
+
+    await bookAppointment(
+      '2026-07-25T14:00:00+02:00',
+      '2026-07-25T15:00:00+02:00',
+      'Taglio - Mario Rossi',
+      'Cliente: +391234567890 · Prenotato via WhatsApp'
+    );
+
+    expect(mockEventsInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestBody: expect.objectContaining({
+          summary: 'Taglio - Mario Rossi',
+          description: 'Cliente: +391234567890 · Prenotato via WhatsApp',
+        }),
+      })
     );
   });
 
@@ -170,7 +231,8 @@ describe('bookAppointment', () => {
     const result = await bookAppointment(
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
-      'Taglio - Mario Rossi'
+      'Taglio - Mario Rossi',
+      'Cliente: +391234567890 · Prenotato via WhatsApp'
     );
 
     expect(result.success).toBe(false);
@@ -184,7 +246,8 @@ describe('bookAppointment', () => {
     const result = await bookAppointment(
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
-      'Taglio - Mario Rossi'
+      'Taglio - Mario Rossi',
+      'Cliente: +391234567890 · Prenotato via WhatsApp'
     );
 
     expect(result).toEqual({
@@ -199,7 +262,8 @@ describe('bookAppointment', () => {
     const result = await bookAppointment(
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
-      'Taglio - Mario Rossi'
+      'Taglio - Mario Rossi',
+      'Cliente: +391234567890 · Prenotato via WhatsApp'
     );
 
     expect(result).toEqual({

@@ -442,7 +442,8 @@ describe('askReceptionist', () => {
     expect(mockBookAppointment).toHaveBeenCalledWith(
       start,
       expectedEnd(start, 30),
-      'Taglio - Mario Rossi'
+      'Taglio - Mario Rossi',
+      'Cliente: +399999999999 · Prenotato via WhatsApp'
     );
     expect(mockAppointmentsInsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -866,7 +867,12 @@ describe('askReceptionist', () => {
       expect(mockClientsUpsert).toHaveBeenCalledWith(
         expect.objectContaining({ phone_number: '390000000308', name: 'Simone Matera' })
       );
-      expect(mockBookAppointment).toHaveBeenCalledWith(start, expectedEnd(start, 30), 'Taglio');
+      expect(mockBookAppointment).toHaveBeenCalledWith(
+        start,
+        expectedEnd(start, 30),
+        'Taglio',
+        'Cliente: +390000000308 · Prenotato via WhatsApp'
+      );
       expect(mockAppointmentsInsert).toHaveBeenCalledWith(
         expect.objectContaining({ client_name: 'Simone Matera' })
       );
@@ -1306,7 +1312,8 @@ describe('askReceptionist', () => {
       expect(mockBookAppointment).toHaveBeenCalledWith(
         start,
         expectedEnd(start, 30),
-        'Taglio - Mario'
+        'Taglio - Mario',
+        'Cliente: +390000000013 · Prenotato via WhatsApp'
       );
     });
 

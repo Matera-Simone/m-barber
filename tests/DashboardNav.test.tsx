@@ -5,7 +5,19 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import DashboardNav from '@/app/components/DashboardNav';
 
+jest.mock('@/app/login/actions', () => ({
+  signOutAction: jest.fn(),
+}));
+
 describe('DashboardNav', () => {
+  it('mostra il pulsante Esci dentro un form (nessun JS client necessario)', () => {
+    render(<DashboardNav current="home" />);
+
+    const button = screen.getByRole('button', { name: 'Esci' });
+    expect(button).toBeInTheDocument();
+    expect(button.closest('form')).not.toBeNull();
+  });
+
   it('marca Home come pagina corrente quando current e "home"', () => {
     render(<DashboardNav current="home" />);
 

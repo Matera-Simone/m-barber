@@ -88,3 +88,10 @@ export const serviceFormSchema = z.object({
 });
 
 export type ServiceFormValues = z.infer<typeof serviceFormSchema>;
+
+export const loginFormSchema = z.object({
+  email: z.string().trim().email('Email non valida'),
+  password: z.string().min(1, 'La password è obbligatoria'),
+});
+
+export type LoginFormValues = z.infer<typeof loginFormSchema>;

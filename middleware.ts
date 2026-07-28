@@ -5,8 +5,17 @@ import { NextResponse, type NextRequest } from 'next/server';
 // CLAUDE.md: whitelist, non blacklist): tutto il resto della dashboard
 // richiede una sessione valida. /api/whatsapp/webhook e' Meta che ci
 // chiama, non puo' fare login — protetto gia' dal suo verify token, non
-// dal login del professionista.
-const PUBLIC_PATHS = ['/login', '/api/whatsapp/webhook'];
+// dal login del professionista. /manifest.webmanifest e le icone devono
+// restare raggiungibili anche da chi non ha ancora fatto login: e'
+// il browser stesso a leggerli per proporre l'installazione della PWA,
+// non il professionista autenticato.
+const PUBLIC_PATHS = [
+  '/login',
+  '/api/whatsapp/webhook',
+  '/manifest.webmanifest',
+  '/icon-192.png',
+  '/icon-512.png',
+];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));

@@ -24,6 +24,12 @@ interface ChatMessage {
   text: string;
 }
 
+// Solo comodita' lato client, nessuna modifica al motore o allo schema
+// dati: il numero resta comunque la chiave che askReceptionist gia' usa
+// (conversation_sessions/appointments/clients), qui lo ricordiamo solo
+// per evitare di richiederlo a ogni apertura della pagina/PWA.
+const PHONE_STORAGE_KEY = 'webchat-phone';
+
 export default function ChatPage() {
   const [phone, setPhone] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -44,6 +50,14 @@ export default function ChatPage() {
     scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, sending]);
 
+  // Letto solo dopo il mount (mai durante il render server/iniziale, dove
+  // localStorage non esiste): il phone-gate resta il primo stato mostrato
+  // in ogni caso, poi salta subito alla chat se un numero era gia' salvato.
+  useEffect(() => {
+    const saved = localStorage.getItem(PHONE_STORAGE_KEY);
+    if (saved) setPhone(saved);
+  }, []);
+
   // Next.js (14.2.5) collega sempre e solo il manifest della root
   // (app/manifest.ts, quello della dashboard) tramite <link
   // rel="manifest">, anche quando questo segmento dichiara un manifest
@@ -62,7 +76,17 @@ export default function ChatPage() {
   }, []);
 
   const onPhoneSubmit = (values: PhoneGateValues) => {
-    setPhone(normalizePhone(values.phone));
+    const normalized = normalizePhone(values.phone);
+    localStorage.setItem(PHONE_STORAGE_KEY, normalized);
+    setPhone(normalized);
+  };
+
+  const changeNumber = () => {
+    localStorage.removeItem(PHONE_STORAGE_KEY);
+    setPhone(null);
+    setMessages([]);
+    setInput('');
+    setError(null);
   };
 
   const sendMessage = async () => {
@@ -128,7 +152,16 @@ export default function ChatPage() {
 
   return (
     <main className="mx-auto flex h-dvh max-w-sm flex-col p-4">
-      <h1 className="font-heading text-xl text-ink">Chat</h1>
+      <div className="flex items-baseline justify-between">
+        <h1 className="font-heading text-xl text-ink">Chat</h1>
+        <button
+          type="button"
+          onClick={changeNumber}
+          className="text-xs text-ink/50 underline hover:text-ink/70"
+        >
+          Non sei tu? Cambia numero
+        </button>
+      </div>
 
       <div className="mt-4 flex-1 space-y-3 overflow-y-auto">
         {messages.map((message, index) => (

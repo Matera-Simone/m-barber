@@ -678,8 +678,30 @@ function hasEnoughNotice(startIso: string, minNoticeHours: number): boolean {
   return hoursUntilStart >= minNoticeHours;
 }
 
+// Cancello esplicito, non una condizione per esclusione: solo il valore
+// esatto 'true' riattiva l'invio reale, qualunque altro valore (assente,
+// vuoto, 'false', refuso) resta disattivato — whitelist, non blacklist
+// (principio 3 di CLAUDE.md), applicata qui all'invio invece che
+// all'autonomia dell'assistente. Nessuna modifica alla logica che decide
+// QUANDO notificare (successo/ATTENZIONE): questo e' solo un cancello
+// prima del tentativo di invio vero, pensato per essere riattivato
+// cambiando la variabile su Vercel, senza toccare codice.
+function isNotifyOwnerEnabled(): boolean {
+  return process.env.NOTIFY_OWNER_ENABLED === 'true';
+}
+
 async function notifyOwner(business: BusinessConfig, message: string): Promise<void> {
   if (!business.ownerPhoneNumber) return;
+
+  if (!isNotifyOwnerEnabled()) {
+    // Non e' un errore: le notifiche WhatsApp al professionista sono
+    // disattivate per questa fase (vedi CLAUDE.md, "Debiti noti") — il
+    // messaggio resta visibile solo nei log, non va perso silenziosamente.
+    console.warn(
+      `Notifica al professionista non inviata (NOTIFY_OWNER_ENABLED disattivo): ${message}`
+    );
+    return;
+  }
 
   try {
     await sendWhatsAppMessage(business.ownerPhoneNumber, message);

@@ -3,6 +3,13 @@ import { parseIncomingMessage, sendWhatsAppMessage } from '@/lib/whatsapp';
 import { askReceptionist } from '@/lib/ai';
 import { claimMessage } from '@/lib/processedMessages';
 
+// Una singola risposta puo' incatenare piu' round-trip verso Gemini e
+// Google Calendar nello stesso turno (es. uno slot occupato seguito da
+// check_day_availability): il tetto di default delle funzioni serverless
+// Vercel (10s sul piano Hobby se non dichiarato) rischierebbe di troncare
+// la richiesta a meta', prima ancora che sendWhatsAppMessage parta.
+export const maxDuration = 30;
+
 /**
  * Meta chiama questo endpoint una sola volta, al momento di collegare il
  * webhook nella dashboard, per verificare che l'URL sia davvero tuo.

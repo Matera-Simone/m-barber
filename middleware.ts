@@ -8,10 +8,15 @@ import { NextResponse, type NextRequest } from 'next/server';
 // dal login del professionista. /manifest.webmanifest e le icone devono
 // restare raggiungibili anche da chi non ha ancora fatto login: e'
 // il browser stesso a leggerli per proporre l'installazione della PWA,
-// non il professionista autenticato.
+// non il professionista autenticato. /chat e /api/webchat sono il canale
+// pubblico rivolto ai clienti (QR in salone, link condiviso): non hanno
+// nulla a che fare con la dashboard del professionista, restano
+// raggiungibili senza sessione esattamente come il webhook WhatsApp.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
+  '/chat',
+  '/api/webchat',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',

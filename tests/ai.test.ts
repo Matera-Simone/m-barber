@@ -333,6 +333,15 @@ describe('askReceptionist', () => {
     }
   });
 
+  it('istruisce il modello a fidarsi sempre della data fresca nel prompt, non di una detta in un turno precedente', async () => {
+    mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+    await askReceptionist({ from: '391111111119', text: 'Ciao' });
+
+    const systemInstruction = mockChatsCreate.mock.calls[0][0].config.systemInstruction;
+    expect(systemInstruction).toMatch(/fidati sempre e solo/i);
+  });
+
   it('non inventa una risposta se la configurazione del salone non e raggiungibile', async () => {
     mockBusinessMaybeSingle.mockResolvedValue({ data: null, error: { message: 'giu' } });
 
@@ -440,6 +449,83 @@ describe('askReceptionist', () => {
     mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
 
     await askReceptionist({ from: '397777777777', text: 'Ciao' });
+
+    expect(mockChatsCreate).toHaveBeenCalledWith(expect.objectContaining({ history: [] }));
+  });
+
+  it('azzera la cronologia se l-ultima attivita e stata in un giorno locale diverso da oggi (bug di ancoraggio)', async () => {
+    // 2026-07-27T23:00:00Z e' 2026-07-28T01:00 a Roma (CEST, +2): un giorno
+    // locale diverso da "ora" (2026-07-29T10:00 Rome, impostato sotto),
+    // anche se sono passate meno di 6 ore.
+    const storedHistory = [
+      { role: 'user', parts: [{ text: 'Oggi che giorno e?' }] },
+      { role: 'model', parts: [{ text: 'Oggi e il 28 luglio.' }] },
+    ];
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-29T08:00:00Z'));
+    mockSessionMaybeSingle.mockResolvedValue({
+      data: { history: storedHistory, updated_at: '2026-07-27T23:00:00Z' },
+      error: null,
+    });
+    mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+    await askReceptionist({ from: '397777777778', text: 'Ciao' });
+
+    expect(mockChatsCreate).toHaveBeenCalledWith(expect.objectContaining({ history: [] }));
+    jest.useRealTimers();
+  });
+
+  it('azzera la cronologia dopo piu di 6 ore di inattivita, anche nello stesso giorno locale', async () => {
+    const storedHistory = [
+      { role: 'user', parts: [{ text: 'Ciao' }] },
+      { role: 'model', parts: [{ text: 'Ciao! Come posso aiutarti?' }] },
+    ];
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-29T18:00:00Z'));
+    mockSessionMaybeSingle.mockResolvedValue({
+      // Stesso giorno locale (Europe/Rome) del "ora" impostato sopra, ma
+      // piu di 6 ore prima.
+      data: { history: storedHistory, updated_at: '2026-07-29T10:00:00Z' },
+      error: null,
+    });
+    mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+    await askReceptionist({ from: '397777777779', text: 'Ciao' });
+
+    expect(mockChatsCreate).toHaveBeenCalledWith(expect.objectContaining({ history: [] }));
+    jest.useRealTimers();
+  });
+
+  it('mantiene la cronologia se l-inattivita e sotto le 6 ore e non ha attraversato la mezzanotte del salone', async () => {
+    const storedHistory = [
+      { role: 'user', parts: [{ text: 'Ciao' }] },
+      { role: 'model', parts: [{ text: 'Ciao! Come posso aiutarti?' }] },
+    ];
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-29T12:00:00Z'));
+    mockSessionMaybeSingle.mockResolvedValue({
+      data: { history: storedHistory, updated_at: '2026-07-29T10:00:00Z' },
+      error: null,
+    });
+    mockSendMessage.mockResolvedValue(fakeResponse('Certo, dimmi pure.'));
+
+    await askReceptionist({ from: '397777777780', text: 'Vorrei un taglio' });
+
+    expect(mockChatsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ history: storedHistory })
+    );
+    jest.useRealTimers();
+  });
+
+  it('azzera la cronologia oltre il tetto di entry, anche con attivita recentissima', async () => {
+    const storedHistory = Array.from({ length: 61 }, (_, i) => ({
+      role: i % 2 === 0 ? 'user' : 'model',
+      parts: [{ text: `messaggio ${i}` }],
+    }));
+    mockSessionMaybeSingle.mockResolvedValue({
+      data: { history: storedHistory, updated_at: new Date().toISOString() },
+      error: null,
+    });
+    mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+    await askReceptionist({ from: '397777777781', text: 'Ciao' });
 
     expect(mockChatsCreate).toHaveBeenCalledWith(expect.objectContaining({ history: [] }));
   });

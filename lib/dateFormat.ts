@@ -81,6 +81,30 @@ export function zonedTimeToUtcMillis(dayKey: string, time: string, timezone: str
   return naive.getTime() + (inUtc.getTime() - inZone.getTime());
 }
 
+// Orario per i messaggi fissi al professionista (notifyOwner): "12:00 del
+// 29-07-2026", non l'ISO grezzo che finiva interpolato direttamente nei
+// template di testo. hourCycle: 'h23' esplicito (non hour12: false) evita
+// una nota stranezza di Intl in alcuni motori, dove la mezzanotte verrebbe
+// formattata come "24" invece di "00". formatToParts invece di comporre le
+// stringhe a mano: stesso principio di formatLocalDateTime/formatDayHeader,
+// Intl decide l'ora legale/solare corretta per la data specifica, non un
+// calcolo manuale di offset.
+export function formatOwnerDateTime(iso: string, timezone: string): string {
+  const parts = new Intl.DateTimeFormat('it-IT', {
+    timeZone: timezone,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso));
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+
+  return `${get('hour')}:${get('minute')} del ${get('day')}-${get('month')}-${get('year')}`;
+}
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;

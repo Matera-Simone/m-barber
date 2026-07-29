@@ -128,6 +128,7 @@ jest.mock('@/lib/supabase', () => {
 });
 
 import { askReceptionist } from '@/lib/ai';
+import { formatOwnerDateTime } from '@/lib/dateFormat';
 
 const { mockSendMessage, mockGetHistory, mockChatsCreate } =
   jest.requireMock('@google/genai').__mocks;
@@ -520,6 +521,11 @@ describe('askReceptionist', () => {
     );
     const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
     expect(ownerMessage).not.toMatch(/attenzione/i);
+    // Bug corretto: l-orario nel messaggio al professionista era l-ISO
+    // grezzo ("2026-07-30T14:00:00+02:00"), non leggibile. Verifica il
+    // formato esatto, non solo che formatOwnerDateTime sia stata chiamata.
+    expect(ownerMessage).toContain('14:00 del 30-07-2026');
+    expect(ownerMessage).not.toContain(start);
   });
 
   it('non salva la riga in appointments se la scrittura sul calendario fallisce', async () => {
@@ -567,6 +573,8 @@ describe('askReceptionist', () => {
     const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
     expect(ownerMessage).toMatch(/attenzione/i);
     expect(ownerMessage).toMatch(/non salvato nel sistema/i);
+    expect(ownerMessage).toContain('14:00 del 30-07-2026');
+    expect(ownerMessage).not.toContain(start);
   });
 
   it('la notifica di successo pieno e quella di bookkeeping fallito non vengono mai inviate insieme nello stesso turno', async () => {
@@ -1719,6 +1727,10 @@ describe('askReceptionist', () => {
         '+390000000000',
         expect.stringContaining('391100000006')
       );
+      // Bug corretto: l-orario era l-ISO grezzo, non leggibile.
+      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      expect(ownerMessage).toContain('16:00 del 03-08-2026');
+      expect(ownerMessage).not.toContain(newStart);
     });
 
     it('avvisa il professionista con un messaggio distinto se il calendario riesce ma l-aggiornamento di appointments fallisce', async () => {
@@ -1742,6 +1754,8 @@ describe('askReceptionist', () => {
       expect(ownerMessage).toMatch(/attenzione/i);
       expect(ownerMessage).toMatch(/391100000009/);
       expect(ownerMessage).not.toMatch(/non salvato nel sistema/i);
+      expect(ownerMessage).toContain('16:00 del 03-08-2026');
+      expect(ownerMessage).not.toContain(newStart);
     });
 
     it('preavviso insufficiente: non sposta nulla e richiede l-intervento del professionista', async () => {
@@ -2115,6 +2129,10 @@ describe('askReceptionist', () => {
         '+390000000000',
         expect.stringContaining('391200000006')
       );
+      // Bug corretto: l-orario era l-ISO grezzo, non leggibile.
+      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      expect(ownerMessage).toContain(formatOwnerDateTime(appt.start_time, 'Europe/Rome'));
+      expect(ownerMessage).not.toContain(appt.start_time);
     });
 
     it('avvisa il professionista con un messaggio distinto se il calendario riesce ma l-aggiornamento di appointments fallisce', async () => {
@@ -2139,6 +2157,8 @@ describe('askReceptionist', () => {
       expect(ownerMessage).toMatch(/attenzione/i);
       expect(ownerMessage).toMatch(/391200000009/);
       expect(ownerMessage).toMatch(/ancora attivo/i);
+      expect(ownerMessage).toContain(formatOwnerDateTime(appt.start_time, 'Europe/Rome'));
+      expect(ownerMessage).not.toContain(appt.start_time);
     });
 
     it('preavviso insufficiente: non cancella nulla e richiede l-intervento del professionista', async () => {

@@ -148,6 +148,25 @@ servizi, e vedere le prenotazioni. Decisione consapevole per procedere
 piu' in fretta in questa fase: va risolta prima di qualunque esposizione
 pubblica del progetto.
 
+Sospetto aperto, non confermato: un bug di produzione ha mostrato "oggi"
+bloccato su una data vecchia per piu' giorni consecutivi, sopravvivendo
+persino a una correzione esplicita del cliente in conversazione. La
+causa concreta e verificabile — l'assenza di `timeZone: business.timezone`
+nel calcolo di "oggi" in `buildSystemInstruction` (`lib/ai.ts`) — e' stata
+trovata e corretta, con test che coprono esplicitamente il confine di
+mezzanotte nel fuso del salone. Una ricerca esaustiva ha escluso qualunque
+cache a livello di modulo o di build (le route handler POST non sono mai
+pre-renderizzate staticamente in Next.js: e' strutturalmente impossibile
+che "oggi" venga congelato in fase di build). Resta pero' un sospetto non
+riprodotto e non confermato: che il modello, in una conversazione lunga,
+tenda ad "ancorarsi" a una data che ha gia' menzionato lui stesso in un
+turno precedente, ignorando la data corrente ricalcolata ad ogni
+richiesta — un possibile bug di reasoning, non di calcolo. Deliberatamente
+non e' stata aggiunta nessuna istruzione di prompt per mitigarlo: prima
+si aspetta un secondo episodio riproducibile, per non correggere un
+comportamento che potremmo star immaginando. Se ricompare, cercare in
+questa direzione prima di ripetere la ricerca sul calcolo della data.
+
 ## Prossimi anelli, in ordine
 
 1. Cancellazione/spostamento di un appuntamento esistente: oggi

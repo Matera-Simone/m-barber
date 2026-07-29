@@ -14,7 +14,7 @@ import {
   rescheduleAppointment,
 } from './calendar';
 import { isAffirmativeConfirmation } from './confirmation';
-import { formatLocalDateTime, toDayKey, zonedTimeToUtcMillis } from './dateFormat';
+import { formatLocalDateTime, formatOwnerDateTime, toDayKey, zonedTimeToUtcMillis } from './dateFormat';
 import { supabase } from './supabase';
 import { sendWhatsAppMessage } from './whatsapp';
 
@@ -715,7 +715,7 @@ async function handleRescheduleAppointment(
     if (saved) {
       await notifyOwner(
         ctx.business,
-        `Appuntamento spostato: ${appointment.serviceName}, cliente ${ctx.from}, nuovo orario ${args.new_start}.`
+        `Appuntamento spostato: ${appointment.serviceName}, cliente ${ctx.from}, nuovo orario ${formatOwnerDateTime(args.new_start, ctx.business.timezone)}.`
       );
     } else {
       // Il calendario riflette gia' il nuovo orario, ma la nostra tabella
@@ -723,7 +723,7 @@ async function handleRescheduleAppointment(
       // questo cliente ragionerebbe su un orario/preavviso sbagliato.
       await notifyOwner(
         ctx.business,
-        `ATTENZIONE: appuntamento di ${appointment.serviceName} (cliente ${ctx.from}) spostato su Calendar al nuovo orario ${args.new_start}, ma il sistema di prenotazione non risulta aggiornato: mostrera' ancora il vecchio orario. Verificare a mano su Calendar.`
+        `ATTENZIONE: appuntamento di ${appointment.serviceName} (cliente ${ctx.from}) spostato su Calendar al nuovo orario ${formatOwnerDateTime(args.new_start, ctx.business.timezone)}, ma il sistema di prenotazione non risulta aggiornato: mostrera' ancora il vecchio orario. Verificare a mano su Calendar.`
       );
     }
   }
@@ -852,7 +852,7 @@ async function handleCancelAppointment(
     if (saved) {
       await notifyOwner(
         ctx.business,
-        `Appuntamento cancellato: ${appointment.serviceName}, cliente ${ctx.from}, orario ${appointment.startTime}.`
+        `Appuntamento cancellato: ${appointment.serviceName}, cliente ${ctx.from}, orario ${formatOwnerDateTime(appointment.startTime, ctx.business.timezone)}.`
       );
     } else {
       // Il calendario non ha piu' l'evento, ma la nostra tabella lo mostra
@@ -861,7 +861,7 @@ async function handleCancelAppointment(
       // confuso invece di dire onestamente che non c'e' piu'.
       await notifyOwner(
         ctx.business,
-        `ATTENZIONE: appuntamento di ${appointment.serviceName} (cliente ${ctx.from}, orario ${appointment.startTime}) cancellato su Calendar, ma il sistema di prenotazione lo mostra ancora attivo. Verificare a mano su Calendar.`
+        `ATTENZIONE: appuntamento di ${appointment.serviceName} (cliente ${ctx.from}, orario ${formatOwnerDateTime(appointment.startTime, ctx.business.timezone)}) cancellato su Calendar, ma il sistema di prenotazione lo mostra ancora attivo. Verificare a mano su Calendar.`
       );
     }
   }
@@ -1071,7 +1071,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
             if (saved) {
               await notifyOwner(
                 business,
-                `Nuova prenotazione: ${serviceName}, cliente ${from}, orario ${start}.`
+                `Nuova prenotazione: ${serviceName}, cliente ${from}, orario ${formatOwnerDateTime(start, business.timezone)}.`
               );
             } else {
               // L'appuntamento esiste per davvero su Calendar ma non nel
@@ -1083,7 +1083,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
               // normale avviso di successo.
               await notifyOwner(
                 business,
-                `ATTENZIONE: appuntamento creato su Calendar (${serviceName}, cliente ${from}, ${start}) ma NON salvato nel sistema di prenotazione. Un cliente che in futuro chiedesse di spostarlo o cancellarlo potrebbe risultare "nessuna prenotazione trovata" anche se l'appuntamento e' reale: verificare a mano su Calendar.`
+                `ATTENZIONE: appuntamento creato su Calendar (${serviceName}, cliente ${from}, ${formatOwnerDateTime(start, business.timezone)}) ma NON salvato nel sistema di prenotazione. Un cliente che in futuro chiedesse di spostarlo o cancellarlo potrebbe risultare "nessuna prenotazione trovata" anche se l'appuntamento e' reale: verificare a mano su Calendar.`
               );
             }
           }

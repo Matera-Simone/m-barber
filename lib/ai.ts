@@ -1081,8 +1081,27 @@ export async function getVisibleHistory(phone: string): Promise<VisibleChatMessa
 // non e' un rischio accettabile.
 const MAX_TOOL_CALLS_PER_TURN = 5;
 
+// Logga l'inizio e la fine di ogni fase, non un riepilogo a fine turno:
+// nato da un vero FUNCTION_INVOCATION_TIMEOUT in produzione (30s+) su
+// richieste che completano un book_appointment reale — un riepilogo a
+// fine turno non farebbe mai in tempo a stamparsi se il processo viene
+// ucciso a meta'. Con un log per fase, le fasi gia' completate restano
+// visibili anche se e' una fase successiva quella rimasta a meta': si
+// individua la fase lenta per esclusione, senza dover ricostruire tutto
+// a mano da un timeout gia' avvenuto.
+async function timePhase<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  const start = Date.now();
+  console.log(`[timing] ${label} inizio`);
+  try {
+    return await fn();
+  } finally {
+    console.log(`[timing] ${label} fine (${Date.now() - start}ms)`);
+  }
+}
+
 export async function askReceptionist({ from, text }: { from: string; text: string }) {
-  const config = await loadBusinessConfig();
+  const turnStart = Date.now();
+  const config = await timePhase(`${from} config`, () => loadBusinessConfig());
   if (!config) {
     // Principio 5: mai inventare. Senza una configurazione raggiungibile
     // non sappiamo ne' gli orari ne' i servizi veri: meglio dirlo che
@@ -1091,7 +1110,9 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
   }
   const { business, services } = config;
 
-  const session = await loadSessionState(from, business.timezone);
+  const session = await timePhase(`${from} session_load`, () =>
+    loadSessionState(from, business.timezone)
+  );
   let pendingProposal = session.pendingProposal;
   // Fonte di verita' per "il cliente e' nuovo": non un flag di sessione a
   // parte, ma la tabella clients stessa. null copre sia "nessuna riga" che
@@ -1099,7 +1120,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
   // caso. Aggiornata sul posto quando provide_client_name viene chiamato,
   // cosi' un nome dato in un turno precedente (gia' persistito) o in
   // questo stesso turno vale allo stesso modo.
-  let clientName = await getClientName(from);
+  let clientName = await timePhase(`${from} client_name`, () => getClientName(from));
 
   const chat = ai.chats.create({
     model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
@@ -1110,7 +1131,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
     history: session.history,
   });
 
-  let result = await chat.sendMessage({ message: text });
+  let result = await timePhase(`${from} gemini_1`, () => chat.sendMessage({ message: text }));
 
   // Vero finche' non abbiamo ancora eseguito nessuno strumento in questo
   // turno: serve a riconoscere quando un'azione che scrive (book/reschedule/
@@ -1135,6 +1156,13 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
   while (call && iterations < MAX_TOOL_CALLS_PER_TURN) {
     iterations += 1;
     let response: Record<string, unknown>;
+    // Catturato qui (non riletto da call.name dentro la closure di
+    // timePhase piu' sotto): TypeScript perde il narrowing di "call" non
+    // null attraverso il confine di una arrow function.
+    const callName = call.name;
+    const toolLabel = `${from} tool:${callName}#${iterations}`;
+    const toolStart = Date.now();
+    console.log(`[timing] ${toolLabel} inizio`);
 
     if (call.name === 'check_availability') {
       const { service: serviceName, start, appointment_ref: appointmentRef } = call.args as {
@@ -1352,14 +1380,21 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
       break;
     }
 
-    result = await chat.sendMessage({
-      message: [{ functionResponse: { name: call.name, response } }],
-    });
+    console.log(`[timing] ${toolLabel} fine (${Date.now() - toolStart}ms)`);
+
+    result = await timePhase(`${from} gemini_${iterations + 1}`, () =>
+      chat.sendMessage({
+        message: [{ functionResponse: { name: callName, response } }],
+      })
+    );
     isFirstToolCallThisTurn = false;
     call = result.functionCalls?.[0];
   }
 
-  await saveSessionState(from, chat.getHistory(true), pendingProposal);
+  await timePhase(`${from} session_save`, () =>
+    saveSessionState(from, chat.getHistory(true), pendingProposal)
+  );
+  console.log(`[timing] ${from} totale (${Date.now() - turnStart}ms)`);
 
   // forcedFinalReply, quando presente, e' l'ultima parola: non lasciamo
   // che un testo del modello contraddica un rifiuto gia' deciso dal

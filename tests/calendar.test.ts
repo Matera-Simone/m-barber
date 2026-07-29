@@ -21,7 +21,10 @@ jest.mock('googleapis', () => ({
 }));
 
 jest.mock('@/lib/googleAuth', () => ({
-  getOAuthClient: jest.fn(() => ({ setCredentials: jest.fn() })),
+  getOAuthClient: jest.fn(() => ({
+    setCredentials: jest.fn(),
+    getAccessToken: jest.fn().mockResolvedValue({ token: 'fake-access-token' }),
+  })),
 }));
 
 import {

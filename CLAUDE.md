@@ -174,6 +174,40 @@ sono visibili al professionista in nessun modo — solo nei log del
 server, mai su WhatsApp: limite accettato per questa fase, da
 riconsiderare quando si riattivano le notifiche.
 
+Bug reale confermato in produzione (non un sospetto): timeout veri
+(FUNCTION_INVOCATION_TIMEOUT, 30s+) su richieste della chat web che
+completano un `book_appointment` reale. Causa strutturale confermata,
+non solo sospettata: `getCalendarClient` (`lib/calendar.ts`) crea un
+nuovo `OAuth2Client` a ogni chiamata (nessun access token in cache, solo
+il refresh token), quindi rifà per intero lo scambio con
+`oauth2.googleapis.com` a ogni singola chiamata che tocca il calendario
+— non una volta per invocazione, ma una volta per ogni strumento
+concatenato nello stesso turno (`check_availability`,
+`check_day_availability`, di nuovo `check_availability`,
+`book_appointment` possono voler dire 3-4 scambi OAuth in un solo
+turno). Verificato con una chiamata reale end-to-end (non mockata):
+in quel turno da 6.9s, gli scambi OAuth pesavano da soli quasi 900ms,
+il resto diviso tra 4 chiamate Supabase (~1s totale) e le chiamate
+Gemini (~4s totali, il costo maggiore anche cosi'). Aggiunto logging
+per fase (inizio/fine di ogni fase, non un riepilogo a fine turno —
+un vero timeout uccide il processo a meta', un riepilogo finale non
+farebbe mai in tempo a stamparsi) per diagnosticare un futuro timeout
+dai log invece di doverlo ricostruire a mano.
+
+Resta da verificare, non ancora fatto: se la regione del progetto
+Supabase e' geograficamente lontana dalla regione della funzione Vercel
+(fra1) — non determinabile in modo affidabile da qui (nessun accesso
+alla Management API di Supabase ne' al dashboard autenticato); e se
+`NOTIFY_OWNER_ENABLED` sia effettivamente `true` in produzione (una
+notifica WhatsApp al professionista sarebbe un'altra chiamata esterna
+bloccante non ancora misurata in questo bilancio). Una cache condivisa
+dell'access token OAuth (non il refresh token, quello resta in env) e'
+stata valutata come probabile correzione reale ma non ancora
+implementata: richiede uno stato condiviso tra invocazioni (es. una
+colonna in `businesses` o una tabella dedicata con scadenza), decisione
+rimandata finche' non si conferma quale delle cause pesi di piu' nei
+log di produzione con la nuova strumentazione.
+
 Sospetto aperto, non confermato: un bug di produzione ha mostrato "oggi"
 bloccato su una data vecchia per piu' giorni consecutivi, sopravvivendo
 persino a una correzione esplicita del cliente in conversazione. La

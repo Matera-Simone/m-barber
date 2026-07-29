@@ -53,9 +53,18 @@ export default function ChatPage() {
   // Letto solo dopo il mount (mai durante il render server/iniziale, dove
   // localStorage non esiste): il phone-gate resta il primo stato mostrato
   // in ogni caso, poi salta subito alla chat se un numero era gia' salvato.
+  // Il recupero della cronologia visibile e' un extra di comodita', mai
+  // un blocco: se fallisce, resta silenzioso — la chat vuota di oggi e'
+  // gia' un fallback valido, nessun errore va mostrato per questo.
   useEffect(() => {
     const saved = localStorage.getItem(PHONE_STORAGE_KEY);
-    if (saved) setPhone(saved);
+    if (!saved) return;
+
+    setPhone(saved);
+    fetch(`/api/webchat?phone=${encodeURIComponent(saved)}`)
+      .then((res) => (res.ok ? res.json() : { messages: [] }))
+      .then((data) => setMessages(data.messages ?? []))
+      .catch(() => {});
   }, []);
 
   // Next.js (14.2.5) collega sempre e solo il manifest della root
@@ -191,7 +200,7 @@ export default function ChatPage() {
           e.preventDefault();
           sendMessage();
         }}
-        className="mt-3 flex gap-2"
+        className="relative mt-3"
       >
         <input
           type="text"
@@ -199,10 +208,21 @@ export default function ChatPage() {
           onChange={(e) => setInput(e.target.value)}
           disabled={sending}
           placeholder="Scrivi un messaggio…"
-          className={`${inputClassName} mt-0`}
+          className={`${inputClassName} mt-0 pr-11`}
         />
-        <button type="submit" disabled={sending || !input.trim()} className={`${buttonClassName} w-auto`}>
-          Invia
+        <button
+          type="submit"
+          disabled={sending || !input.trim()}
+          aria-label="Invia"
+          className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-rust/10 text-ink transition-colors hover:bg-rust/20 disabled:opacity-30"
+        >
+          <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
+            <path
+              fillRule="evenodd"
+              d="M10 3a.75.75 0 01.53.22l4.25 4.25a.75.75 0 01-1.06 1.06L10.75 5.56V16a.75.75 0 01-1.5 0V5.56L6.28 8.53a.75.75 0 01-1.06-1.06l4.25-4.25A.75.75 0 0110 3z"
+              clipRule="evenodd"
+            />
+          </svg>
         </button>
       </form>
     </main>

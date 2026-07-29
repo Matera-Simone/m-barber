@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { askReceptionist } from '@/lib/ai';
-import { webchatMessageSchema } from '@/lib/schemas';
+import { askReceptionist, getVisibleHistory } from '@/lib/ai';
+import { webchatMessageSchema, webchatPhoneSchema } from '@/lib/schemas';
 
 // Una singola risposta puo' incatenare piu' round-trip verso Gemini e
 // Google Calendar nello stesso turno (es. uno slot occupato seguito da
@@ -36,6 +36,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ reply });
   } catch (err) {
     console.error('Errore nella chat web:', err);
+    return NextResponse.json({ error: 'Si e verificato un problema, riprova.' }, { status: 500 });
+  }
+}
+
+/**
+ * Sola lettura: recupera la trascrizione visibile per un numero gia'
+ * noto (chiamato solo quando app/chat/page.tsx trova un numero salvato
+ * in localStorage, prima di mostrare la chat vuota). Nessuna modifica
+ * allo stato — non chiama askReceptionist, non tocca conversation_sessions.
+ */
+export async function GET(req: NextRequest) {
+  const parsed = webchatPhoneSchema.safeParse(req.nextUrl.searchParams.get('phone') ?? '');
+
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Numero di telefono non valido.' }, { status: 400 });
+  }
+
+  try {
+    const messages = await getVisibleHistory(parsed.data);
+    return NextResponse.json({ messages });
+  } catch (err) {
+    console.error('Errore nel recuperare la cronologia della chat web:', err);
     return NextResponse.json({ error: 'Si e verificato un problema, riprova.' }, { status: 500 });
   }
 }

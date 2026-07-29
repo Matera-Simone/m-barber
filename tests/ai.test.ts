@@ -127,7 +127,7 @@ jest.mock('@/lib/supabase', () => {
   };
 });
 
-import { askReceptionist } from '@/lib/ai';
+import { askReceptionist, getVisibleHistory } from '@/lib/ai';
 import { formatOwnerDateTime } from '@/lib/dateFormat';
 
 const { mockSendMessage, mockGetHistory, mockChatsCreate } =
@@ -2623,6 +2623,72 @@ describe('askReceptionist', () => {
           },
         ],
       });
+    });
+  });
+
+  describe('getVisibleHistory', () => {
+    it('filtra le voci di solo functionCall/functionResponse, mappa model in assistant', async () => {
+      mockSessionMaybeSingle.mockResolvedValue({
+        data: {
+          history: [
+            { role: 'user', parts: [{ text: 'Vorrei un taglio' }] },
+            { role: 'model', parts: [{ functionCall: { name: 'check_availability', args: {} } }] },
+            {
+              role: 'user',
+              parts: [{ functionResponse: { name: 'check_availability', response: { available: true } } }],
+            },
+            { role: 'model', parts: [{ text: 'Giovedi alle 14 va bene?' }] },
+          ],
+          updated_at: new Date().toISOString(),
+        },
+        error: null,
+      });
+
+      const messages = await getVisibleHistory('396200000001');
+
+      expect(messages).toEqual([
+        { role: 'user', text: 'Vorrei un taglio' },
+        { role: 'assistant', text: 'Giovedi alle 14 va bene?' },
+      ]);
+    });
+
+    it('restituisce un array vuoto se non esiste ancora una sessione per il numero', async () => {
+      mockSessionMaybeSingle.mockResolvedValue({ data: null, error: null });
+
+      const messages = await getVisibleHistory('396200000002');
+
+      expect(messages).toEqual([]);
+    });
+
+    it('restituisce un array vuoto se la configurazione del salone non e raggiungibile, nessun errore', async () => {
+      mockBusinessMaybeSingle.mockResolvedValue({ data: null, error: { message: 'giu' } });
+
+      const messages = await getVisibleHistory('396200000003');
+
+      expect(messages).toEqual([]);
+    });
+
+    it('bug che avrebbe potuto riprodursi: rispetta il reset esistente, non legge la history grezza da Supabase', async () => {
+      // Stessa history "azzerabile" gia' coperta in askReceptionist: ultima
+      // attivita' in un giorno locale diverso da oggi. Se getVisibleHistory
+      // leggesse Supabase direttamente invece di riusare loadSessionState,
+      // mostrerebbe ancora questi messaggi vecchi.
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-29T08:00:00Z'));
+      mockSessionMaybeSingle.mockResolvedValue({
+        data: {
+          history: [
+            { role: 'user', parts: [{ text: 'Ciao' }] },
+            { role: 'model', parts: [{ text: 'Ciao! Come posso aiutarti?' }] },
+          ],
+          updated_at: '2026-07-27T23:00:00Z',
+        },
+        error: null,
+      });
+
+      const messages = await getVisibleHistory('396200000004');
+
+      expect(messages).toEqual([]);
+      jest.useRealTimers();
     });
   });
 });

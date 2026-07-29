@@ -1043,6 +1043,38 @@ async function handleCancelAppointment(
   };
 }
 
+export interface VisibleChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+// Cronologia visibile per un cliente che riapre la chat web (non l-array
+// grezzo di Content che il modello usa: quello include anche le voci di
+// solo functionCall/functionResponse, dettagli interni del motore mai
+// mostrati al cliente). Riusa loadSessionState apposta, non una lettura
+// diretta di Supabase: se la sessione e' stata azzerata dal meccanismo
+// di reset esistente (bug di ancoraggio, inattivita' prolungata, tetto
+// di entry), il recupero mostra la stessa cronologia vuota che il
+// motore usera' davvero al turno successivo — mai una vecchia
+// trascrizione che il motore ha gia' smesso di considerare.
+export async function getVisibleHistory(phone: string): Promise<VisibleChatMessage[]> {
+  const config = await loadBusinessConfig();
+  if (!config) return [];
+
+  const session = await loadSessionState(phone, config.business.timezone);
+
+  const messages: VisibleChatMessage[] = [];
+  for (const entry of session.history) {
+    const text = (entry.parts ?? [])
+      .map((part) => part.text)
+      .filter((value): value is string => typeof value === 'string' && value.length > 0)
+      .join('');
+    if (!text) continue;
+    messages.push({ role: entry.role === 'model' ? 'assistant' : 'user', text });
+  }
+  return messages;
+}
+
 // Argine di sicurezza contro un modello che incatenasse strumenti senza mai
 // arrivare a una risposta testuale: non dovrebbe succedere, ma qui parliamo
 // di chiamate reali a Google Calendar, quindi un ciclo che non si ferma mai

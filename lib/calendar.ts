@@ -1,11 +1,25 @@
 import { google } from 'googleapis';
 import { getOAuthClient } from './googleAuth';
 
-function getCalendarClient() {
+// Un OAuth2Client nuovo (nessun access token in cache, solo il refresh
+// token) a ogni chiamata: getAccessToken() forza — e rende misurabile —
+// lo scambio con oauth2.googleapis.com prima della vera chiamata
+// Calendar, ogni singola volta che questa funzione viene invocata. Se il
+// modello incatena piu' strumenti che toccano il calendario nello stesso
+// turno (es. check_availability, check_day_availability, di nuovo
+// check_availability, poi book_appointment), questo scambio si ripete
+// una volta per ciascuno — non e' ancora una cache condivisa tra
+// invocazioni (valutata separatamente, vedi CLAUDE.md).
+async function getCalendarClient() {
   const oauth2Client = getOAuthClient();
   oauth2Client.setCredentials({
     refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
   });
+
+  const tokenStart = Date.now();
+  await oauth2Client.getAccessToken();
+  console.log(`[timing] oauth_token fine (${Date.now() - tokenStart}ms)`);
+
   return google.calendar({ version: 'v3', auth: oauth2Client });
 }
 
@@ -40,7 +54,7 @@ export function getGoogleCalendarUrl(): string {
  */
 export async function checkCalendarConnection(): Promise<boolean> {
   try {
-    const calendar = getCalendarClient();
+    const calendar = await getCalendarClient();
     const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
     await calendar.calendars.get({ calendarId });
     return true;
@@ -59,7 +73,7 @@ export async function checkCalendarConnection(): Promise<boolean> {
  * orari altrove nel motore.
  */
 export async function checkAvailability(startISO: string, endISO: string) {
-  const calendar = getCalendarClient();
+  const calendar = await getCalendarClient();
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   const res = await calendar.freebusy.query({
@@ -105,7 +119,7 @@ export async function bookAppointment(
   summary: string,
   description: string
 ): Promise<BookAppointmentResult> {
-  const calendar = getCalendarClient();
+  const calendar = await getCalendarClient();
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   try {
@@ -152,7 +166,7 @@ export async function rescheduleAppointment(
   startISO: string,
   endISO: string
 ): Promise<CalendarWriteResult> {
-  const calendar = getCalendarClient();
+  const calendar = await getCalendarClient();
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   try {
@@ -190,7 +204,7 @@ export async function rescheduleAppointment(
  * lancia un errore) o risulta 'cancelled', la cancellazione e' riuscita.
  */
 export async function cancelAppointment(eventId: string): Promise<CalendarWriteResult> {
-  const calendar = getCalendarClient();
+  const calendar = await getCalendarClient();
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   try {

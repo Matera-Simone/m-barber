@@ -234,6 +234,27 @@ function appointmentRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe('askReceptionist', () => {
+  // Il resto della suite verifica il comportamento di notifyOwner *quando*
+  // l'invio e' attivo (la logica su successo/ATTENZIONE non e' cambiata):
+  // il cancello NOTIFY_OWNER_ENABLED di per se' ha la sua propria describe
+  // piu' sotto, con l'env var non impostata (default disattivo).
+  const originalNotifyOwnerEnabled = process.env.NOTIFY_OWNER_ENABLED;
+
+  beforeAll(() => {
+    process.env.NOTIFY_OWNER_ENABLED = 'true';
+  });
+
+  afterAll(() => {
+    // Assegnare undefined stringificherebbe in "undefined" invece di
+    // rimuovere la variabile (bug reale gia' incontrato altrove in questa
+    // suite): delete quando il valore originale non era impostato.
+    if (originalNotifyOwnerEnabled === undefined) {
+      delete process.env.NOTIFY_OWNER_ENABLED;
+    } else {
+      process.env.NOTIFY_OWNER_ENABLED = originalNotifyOwnerEnabled;
+    }
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockBusinessMaybeSingle.mockResolvedValue({ data: DEFAULT_BUSINESS_ROW, error: null });
@@ -840,6 +861,64 @@ describe('askReceptionist', () => {
     const [, mismatchMessage] = mockSendWhatsAppMessage.mock.calls[0];
     expect(mismatchMessage).toMatch(/attenzione/i);
     expect(mismatchMessage).not.toMatch(/^nuova prenotazione/i);
+  });
+
+  describe('NOTIFY_OWNER_ENABLED disattivo (default)', () => {
+    // Il resto della suite riattiva la variabile nel beforeAll esterno:
+    // qui la disattiviamo di proposito per testare il cancello stesso,
+    // poi la ripristiniamo per non alterare i test successivi.
+    beforeEach(() => {
+      delete process.env.NOTIFY_OWNER_ENABLED;
+    });
+
+    afterEach(() => {
+      process.env.NOTIFY_OWNER_ENABLED = 'true';
+    });
+
+    it('non invia la notifica di successo pieno, solo un log — nessuna modifica alla risposta per il cliente', async () => {
+      mockBookAppointment.mockResolvedValue({ success: true, eventId: 'evt-notify-off-1' });
+      const start = '2026-07-30T14:00:00+02:00';
+      mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', start));
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'book_appointment', args: { service: 'Taglio', start, summary: 'Taglio' } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Prenotato!'));
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const reply = await askReceptionist({ from: '390000000301', text: 'Si, confermo' });
+
+      expect(reply).toBe('Prenotato!');
+      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('NOTIFY_OWNER_ENABLED'));
+      warnSpy.mockRestore();
+    });
+
+    it('non invia nemmeno l-avviso ATTENZIONE di disallineamento calendario/bookkeeping', async () => {
+      mockBookAppointment.mockResolvedValue({ success: true, eventId: 'evt-notify-off-2' });
+      mockAppointmentsInsert.mockResolvedValue({ error: { message: 'connessione persa' } });
+      const start = '2026-07-30T16:00:00+02:00';
+      mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', start));
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'book_appointment', args: { service: 'Taglio', start, summary: 'Taglio' } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Prenotato!'));
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await askReceptionist({ from: '390000000302', text: 'Si, confermo' });
+
+      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
+      // Il messaggio di ATTENZIONE originale resta nel log (non perso
+      // silenziosamente), anche se non arriva mai via WhatsApp.
+      const warnedWithAttenzione = warnSpy.mock.calls.some(([msg]) => /attenzione/i.test(String(msg)));
+      expect(warnedWithAttenzione).toBe(true);
+      warnSpy.mockRestore();
+    });
   });
 
   it('continua a gestire strumenti finche il modello non risponde con solo testo (ciclo, non un singolo if)', async () => {

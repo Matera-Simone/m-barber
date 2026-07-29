@@ -95,3 +95,33 @@ export const loginFormSchema = z.object({
 });
 
 export type LoginFormValues = z.infer<typeof loginFormSchema>;
+
+const PHONE_MIN_DIGITS = 8;
+const PHONE_MAX_DIGITS = 15;
+
+// Il numero e' la chiave di conversation_sessions/appointments/clients,
+// nello stesso formato (solo cifre) in cui arriva gia' da WhatsApp
+// (message.from, senza '+' ne' spazi): un cliente che scrive "+39 366
+// 456 7890" in chat web deve finire con la stessa chiave di chi scrive
+// da WhatsApp con lo stesso numero, altrimenti storico e prenotazioni
+// non si allineerebbero tra i due canali.
+export function normalizePhone(raw: string): string {
+  return raw.replace(/\D/g, '');
+}
+
+// Validazione minima indispensabile (non un parsing E.164 completo):
+// solo un controllo di lunghezza sulle cifre, condiviso tra la pagina
+// chat client e la route API che la riceve.
+export const webchatPhoneSchema = z
+  .string()
+  .transform(normalizePhone)
+  .refine((digits) => digits.length >= PHONE_MIN_DIGITS && digits.length <= PHONE_MAX_DIGITS, {
+    message: 'Numero di telefono non valido',
+  });
+
+export const webchatMessageSchema = z.object({
+  phone: webchatPhoneSchema,
+  message: z.string().trim().min(1, 'Il messaggio non può essere vuoto'),
+});
+
+export type WebchatMessageInput = z.infer<typeof webchatMessageSchema>;

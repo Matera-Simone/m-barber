@@ -138,6 +138,28 @@ informazioni del salone e servizi modificabili via Server Actions lato
 server (mai la service role key nel client), prenotazioni confermate
 in sola lettura.
 
+Secondo canale reale, oltre WhatsApp: una chat web pubblica (`app/chat/
+page.tsx`, nessun login — whitelist nel middleware insieme al webhook
+WhatsApp), pensata per un QR in salone o un link condiviso. Prima
+domanda: il numero di telefono del cliente, normalizzato alla stessa
+chiave (solo cifre) gia' usata da WhatsApp, cosi' storico e prenotazioni
+restano identici indipendentemente dal canale — nessuna modifica allo
+schema dati. La route `app/api/webchat/route.ts` chiama `askReceptionist`
+esattamente come il webhook WhatsApp (motore invariato, principio 1):
+l'unica differenza e' che la risposta torna come testo diretto nella
+risposta HTTP invece che via `sendWhatsAppMessage`. Entrambe le route
+dichiarano `maxDuration = 30` (Vercel, piano Hobby): un turno che
+incatena piu' round-trip verso Gemini e Google Calendar (es. uno slot
+occupato seguito da `check_day_availability`) rischierebbe altrimenti il
+tetto di default (10s) prima ancora di rispondere.
+
+Notifiche WhatsApp al professionista disattivate per questa fase:
+`NOTIFY_OWNER_ENABLED` (default `false`, whitelist esplicita — solo il
+valore esatto `'true'` le riattiva) e' un cancello in `notifyOwner`
+(`lib/ai.ts`) prima del tentativo di invio vero, senza toccare la logica
+che decide quando notificare. Riattivabile cambiando la sola variabile
+su Vercel, senza toccare codice.
+
 Debiti noti: whitelist ed escalation restano solo istruzioni nel prompt,
 non logica vera; una durata di servizio configurata male (non multipla
 della granularita' dello slot) viene arrotondata per eccesso in
@@ -146,7 +168,11 @@ servizio dalla dashboard; e la dashboard stessa non ha autenticazione —
 chiunque conosca l'URL puo' leggere e modificare configurazione e
 servizi, e vedere le prenotazioni. Decisione consapevole per procedere
 piu' in fretta in questa fase: va risolta prima di qualunque esposizione
-pubblica del progetto.
+pubblica del progetto. Con `NOTIFY_OWNER_ENABLED=false`, gli avvisi di
+disallineamento calendario/bookkeeping (i messaggi "ATTENZIONE") non
+sono visibili al professionista in nessun modo — solo nei log del
+server, mai su WhatsApp: limite accettato per questa fase, da
+riconsiderare quando si riattivano le notifiche.
 
 Sospetto aperto, non confermato: un bug di produzione ha mostrato "oggi"
 bloccato su una data vecchia per piu' giorni consecutivi, sopravvivendo
@@ -175,8 +201,9 @@ questa direzione prima di ripetere la ricerca sul calcolo della data.
    non solo istruzioni nel prompt.
 3. Multi-tenant (più professionisti, ciascuno con la propria
    configurazione e il proprio calendario collegato).
-4. Altri canali (voce, Instagram, sito), come nuovi adattatori — solo
-   dopo che il motore è stabile su WhatsApp.
+4. Altri canali (voce, Instagram), come nuovi adattatori — la chat web
+   e' gia' stata aggiunta come secondo adattatore reale (vedi "Stato
+   attuale"), motore invariato.
 
 ## Cosa non fare, anche se sembra una scorciatoia ragionevole
 

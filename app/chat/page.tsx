@@ -1,0 +1,160 @@
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { normalizePhone, webchatPhoneSchema } from '@/lib/schemas';
+
+// text-base (16px) sotto sm, non text-sm: sotto i 16px iOS Safari zooma
+// automaticamente l'intera pagina quando si tocca un input (stesso bug
+// gia' corretto sul login).
+const inputClassName =
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+const labelClassName = 'block text-sm font-medium text-ink/80';
+const errorClassName = 'mt-1 text-sm text-brick';
+const buttonClassName =
+  'w-full rounded-lg bg-rust px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2 disabled:opacity-50';
+
+const phoneGateSchema = z.object({ phone: webchatPhoneSchema });
+type PhoneGateValues = z.infer<typeof phoneGateSchema>;
+
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export default function ChatPage() {
+  const [phone, setPhone] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<PhoneGateValues>({
+    resolver: zodResolver(phoneGateSchema),
+  });
+
+  useEffect(() => {
+    scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, sending]);
+
+  const onPhoneSubmit = (values: PhoneGateValues) => {
+    setPhone(normalizePhone(values.phone));
+  };
+
+  const sendMessage = async () => {
+    const text = input.trim();
+    if (!text || sending || !phone) return;
+
+    setMessages((prev) => [...prev, { role: 'user', text }]);
+    setInput('');
+    setSending(true);
+    setError(null);
+
+    try {
+      const res = await fetch('/api/webchat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, message: text }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data.error || 'Si e verificato un problema, riprova.');
+      } else {
+        setMessages((prev) => [...prev, { role: 'assistant', text: data.reply }]);
+      }
+    } catch {
+      setError('Connessione persa, riprova.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (!phone) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center p-6">
+        <h1 className="font-heading text-2xl text-ink">Scrivici</h1>
+        <p className="mt-1 text-sm text-ink/60">
+          Inserisci il tuo numero di telefono per iniziare a chattare con noi.
+        </p>
+
+        <form onSubmit={handleSubmit(onPhoneSubmit)} className="mt-8 space-y-5">
+          <div>
+            <label htmlFor="phone" className={labelClassName}>
+              Numero di telefono
+            </label>
+            <input
+              id="phone"
+              type="tel"
+              autoComplete="tel"
+              placeholder="333 1234567"
+              {...register('phone')}
+              className={inputClassName}
+            />
+            {errors.phone && <p className={errorClassName}>{errors.phone.message}</p>}
+          </div>
+
+          <button type="submit" className={buttonClassName}>
+            Inizia
+          </button>
+        </form>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex h-dvh max-w-sm flex-col p-4">
+      <h1 className="font-heading text-xl text-ink">Chat</h1>
+
+      <div className="mt-4 flex-1 space-y-3 overflow-y-auto">
+        {messages.map((message, index) => (
+          <div
+            key={index}
+            className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
+              message.role === 'user'
+                ? 'ml-auto bg-rust text-white'
+                : 'bg-hairline/40 text-ink'
+            }`}
+          >
+            {message.text}
+          </div>
+        ))}
+        {sending && (
+          <div className="max-w-[85%] rounded-lg bg-hairline/40 px-3 py-2 text-sm text-ink/60">
+            Sta scrivendo…
+          </div>
+        )}
+        <div ref={scrollRef} />
+      </div>
+
+      {error && <p className={errorClassName}>{error}</p>}
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          sendMessage();
+        }}
+        className="mt-3 flex gap-2"
+      >
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          disabled={sending}
+          placeholder="Scrivi un messaggio…"
+          className={`${inputClassName} mt-0`}
+        />
+        <button type="submit" disabled={sending || !input.trim()} className={`${buttonClassName} w-auto`}>
+          Invia
+        </button>
+      </form>
+    </main>
+  );
+}

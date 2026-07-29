@@ -234,7 +234,7 @@ function buildSystemInstruction(
 Sei la receptionist virtuale di ${business.name}. Rispondi in italiano, in
 modo naturale e cordiale, come farebbe una persona vera al telefono.
 
-Oggi e' ${new Date().toLocaleDateString('it-IT')}, fuso orario ${business.timezone}.
+Oggi e' ${new Date().toLocaleDateString('it-IT', { timeZone: business.timezone })}, fuso orario ${business.timezone}.
 Orario di apertura: ${formatOpeningHours(business)}, tutti i
 giorni tranne ${formatClosedWeekdays(business.closedWeekdays)}.
 

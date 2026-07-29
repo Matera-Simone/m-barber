@@ -291,6 +291,47 @@ describe('askReceptionist', () => {
     expect(systemInstruction).toMatch(/pausa pranzo dalle 13:00 alle 15:00/i);
   });
 
+  it('bug corretto: "oggi" nel system prompt riflette la data di ogni chiamata, non un valore congelato dalla chiamata precedente (rischio concreto su un-istanza serverless rimasta calda per ore)', async () => {
+    jest.useFakeTimers();
+    try {
+      mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+      jest.setSystemTime(new Date('2026-07-27T10:00:00+02:00'));
+      await askReceptionist({ from: '391111111116', text: 'Ciao' });
+
+      jest.setSystemTime(new Date('2026-07-28T10:00:00+02:00'));
+      await askReceptionist({ from: '391111111117', text: 'Ciao' });
+
+      const firstPrompt = mockChatsCreate.mock.calls[0][0].config.systemInstruction;
+      const secondPrompt = mockChatsCreate.mock.calls[1][0].config.systemInstruction;
+
+      expect(firstPrompt).toContain('Oggi e\' 27/07/2026');
+      expect(secondPrompt).toContain('Oggi e\' 28/07/2026');
+      expect(firstPrompt).not.toBe(secondPrompt);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('bug corretto: "oggi" usa il fuso orario del salone, non quello (potenzialmente UTC) del server', async () => {
+    jest.useFakeTimers();
+    try {
+      // 00:30 del 28 a Roma (CEST, UTC+2) e' ancora il 27 in UTC: se il
+      // calcolo usasse l-ora del server invece di business.timezone,
+      // "oggi" risulterebbe sbagliato di un giorno proprio in questa
+      // finestra intorno alla mezzanotte.
+      jest.setSystemTime(new Date('2026-07-27T22:30:00Z'));
+      mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+      await askReceptionist({ from: '391111111118', text: 'Ciao' });
+
+      const systemInstruction = mockChatsCreate.mock.calls[0][0].config.systemInstruction;
+      expect(systemInstruction).toContain('Oggi e\' 28/07/2026');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('non inventa una risposta se la configurazione del salone non e raggiungibile', async () => {
     mockBusinessMaybeSingle.mockResolvedValue({ data: null, error: { message: 'giu' } });
 

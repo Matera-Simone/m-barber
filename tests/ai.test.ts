@@ -128,6 +128,7 @@ jest.mock('@/lib/supabase', () => {
 });
 
 import { askReceptionist } from '@/lib/ai';
+import { formatOwnerDateTime } from '@/lib/dateFormat';
 
 const { mockSendMessage, mockGetHistory, mockChatsCreate } =
   jest.requireMock('@google/genai').__mocks;
@@ -289,6 +290,47 @@ describe('askReceptionist', () => {
     const systemInstruction = mockChatsCreate.mock.calls[0][0].config.systemInstruction;
     expect(systemInstruction).toContain('09:00-13:00 e 15:00-19:00');
     expect(systemInstruction).toMatch(/pausa pranzo dalle 13:00 alle 15:00/i);
+  });
+
+  it('bug corretto: "oggi" nel system prompt riflette la data di ogni chiamata, non un valore congelato dalla chiamata precedente (rischio concreto su un-istanza serverless rimasta calda per ore)', async () => {
+    jest.useFakeTimers();
+    try {
+      mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+      jest.setSystemTime(new Date('2026-07-27T10:00:00+02:00'));
+      await askReceptionist({ from: '391111111116', text: 'Ciao' });
+
+      jest.setSystemTime(new Date('2026-07-28T10:00:00+02:00'));
+      await askReceptionist({ from: '391111111117', text: 'Ciao' });
+
+      const firstPrompt = mockChatsCreate.mock.calls[0][0].config.systemInstruction;
+      const secondPrompt = mockChatsCreate.mock.calls[1][0].config.systemInstruction;
+
+      expect(firstPrompt).toContain('Oggi e\' 27/07/2026');
+      expect(secondPrompt).toContain('Oggi e\' 28/07/2026');
+      expect(firstPrompt).not.toBe(secondPrompt);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('bug corretto: "oggi" usa il fuso orario del salone, non quello (potenzialmente UTC) del server', async () => {
+    jest.useFakeTimers();
+    try {
+      // 00:30 del 28 a Roma (CEST, UTC+2) e' ancora il 27 in UTC: se il
+      // calcolo usasse l-ora del server invece di business.timezone,
+      // "oggi" risulterebbe sbagliato di un giorno proprio in questa
+      // finestra intorno alla mezzanotte.
+      jest.setSystemTime(new Date('2026-07-27T22:30:00Z'));
+      mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+      await askReceptionist({ from: '391111111118', text: 'Ciao' });
+
+      const systemInstruction = mockChatsCreate.mock.calls[0][0].config.systemInstruction;
+      expect(systemInstruction).toContain('Oggi e\' 28/07/2026');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('non inventa una risposta se la configurazione del salone non e raggiungibile', async () => {
@@ -479,6 +521,11 @@ describe('askReceptionist', () => {
     );
     const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
     expect(ownerMessage).not.toMatch(/attenzione/i);
+    // Bug corretto: l-orario nel messaggio al professionista era l-ISO
+    // grezzo ("2026-07-30T14:00:00+02:00"), non leggibile. Verifica il
+    // formato esatto, non solo che formatOwnerDateTime sia stata chiamata.
+    expect(ownerMessage).toContain('14:00 del 30-07-2026');
+    expect(ownerMessage).not.toContain(start);
   });
 
   it('non salva la riga in appointments se la scrittura sul calendario fallisce', async () => {
@@ -526,6 +573,8 @@ describe('askReceptionist', () => {
     const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
     expect(ownerMessage).toMatch(/attenzione/i);
     expect(ownerMessage).toMatch(/non salvato nel sistema/i);
+    expect(ownerMessage).toContain('14:00 del 30-07-2026');
+    expect(ownerMessage).not.toContain(start);
   });
 
   it('la notifica di successo pieno e quella di bookkeeping fallito non vengono mai inviate insieme nello stesso turno', async () => {
@@ -1678,6 +1727,10 @@ describe('askReceptionist', () => {
         '+390000000000',
         expect.stringContaining('391100000006')
       );
+      // Bug corretto: l-orario era l-ISO grezzo, non leggibile.
+      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      expect(ownerMessage).toContain('16:00 del 03-08-2026');
+      expect(ownerMessage).not.toContain(newStart);
     });
 
     it('avvisa il professionista con un messaggio distinto se il calendario riesce ma l-aggiornamento di appointments fallisce', async () => {
@@ -1701,6 +1754,8 @@ describe('askReceptionist', () => {
       expect(ownerMessage).toMatch(/attenzione/i);
       expect(ownerMessage).toMatch(/391100000009/);
       expect(ownerMessage).not.toMatch(/non salvato nel sistema/i);
+      expect(ownerMessage).toContain('16:00 del 03-08-2026');
+      expect(ownerMessage).not.toContain(newStart);
     });
 
     it('preavviso insufficiente: non sposta nulla e richiede l-intervento del professionista', async () => {
@@ -2074,6 +2129,10 @@ describe('askReceptionist', () => {
         '+390000000000',
         expect.stringContaining('391200000006')
       );
+      // Bug corretto: l-orario era l-ISO grezzo, non leggibile.
+      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      expect(ownerMessage).toContain(formatOwnerDateTime(appt.start_time, 'Europe/Rome'));
+      expect(ownerMessage).not.toContain(appt.start_time);
     });
 
     it('avvisa il professionista con un messaggio distinto se il calendario riesce ma l-aggiornamento di appointments fallisce', async () => {
@@ -2098,6 +2157,8 @@ describe('askReceptionist', () => {
       expect(ownerMessage).toMatch(/attenzione/i);
       expect(ownerMessage).toMatch(/391200000009/);
       expect(ownerMessage).toMatch(/ancora attivo/i);
+      expect(ownerMessage).toContain(formatOwnerDateTime(appt.start_time, 'Europe/Rome'));
+      expect(ownerMessage).not.toContain(appt.start_time);
     });
 
     it('preavviso insufficiente: non cancella nulla e richiede l-intervento del professionista', async () => {

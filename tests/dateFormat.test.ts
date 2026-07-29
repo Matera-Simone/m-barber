@@ -2,6 +2,7 @@ import {
   formatDateList,
   formatDayHeader,
   formatLocalDateTime,
+  formatOwnerDateTime,
   formatRelativeTime,
   toDayKey,
   zonedTimeToUtcMillis,
@@ -126,5 +127,27 @@ describe('formatDateList', () => {
 
   it('deduplica le date ripetute', () => {
     expect(formatDateList(['2026-07-25', '2026-07-25'], TIMEZONE)).toBe('sabato 25 luglio');
+  });
+});
+
+describe('formatOwnerDateTime', () => {
+  it('bug corretto: produce "HH:mm del DD-MM-YYYY", non l-ISO grezzo che finiva nei messaggi al professionista', () => {
+    expect(formatOwnerDateTime('2026-07-29T12:00:00+02:00', TIMEZONE)).toBe('12:00 del 29-07-2026');
+  });
+
+  it('usa due cifre per ora e minuti anche quando sarebbero singole', () => {
+    expect(formatOwnerDateTime('2026-07-05T09:05:00+02:00', TIMEZONE)).toBe('09:05 del 05-07-2026');
+  });
+
+  it('mezzanotte resta "00:00", non "24:00" (nota stranezza di Intl in alcuni motori)', () => {
+    expect(formatOwnerDateTime('2026-07-29T00:00:00+02:00', TIMEZONE)).toBe('00:00 del 29-07-2026');
+  });
+
+  it('applica il fuso indicato, non quello del server: stesso istante, fusi diversi, cifre diverse', () => {
+    // 2026-07-29T12:00:00+02:00 (Roma) e' 2026-07-29T03:00:00 a Los Angeles
+    // (PDT, UTC-7) nello stesso istante assoluto.
+    expect(formatOwnerDateTime('2026-07-29T12:00:00+02:00', 'America/Los_Angeles')).toBe(
+      '03:00 del 29-07-2026'
+    );
   });
 });

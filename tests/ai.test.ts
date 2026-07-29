@@ -385,6 +385,139 @@ describe('askReceptionist', () => {
     expect(mockCheckAvailability).toHaveBeenCalledWith(start, expectedEnd(start, 60));
   });
 
+  describe('check_day_availability', () => {
+    // 2026-07-30 e' un giovedi (2026-07-25 e' un sabato, vedi
+    // tests/dateFormat.test.ts): non e' nei closed_weekdays di prova ([1,
+    // 7] = lunedi e domenica). 09:00-19:00 a Roma in luglio (CEST, +2) e'
+    // 07:00-17:00 UTC.
+    const DAY_KEY = '2026-07-30';
+    const DAY_START_UTC = '2026-07-30T07:00:00Z';
+    const DAY_END_UTC = '2026-07-30T17:00:00Z';
+
+    it('bug corretto: giornata completamente piena restituisce hasAvailability false invece di lasciare che il modello chieda un altro orario a caso', async () => {
+      mockCheckAvailability.mockResolvedValue({
+        available: false,
+        busy: [{ start: DAY_START_UTC, end: DAY_END_UTC }],
+      });
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'check_day_availability', args: { service: 'Taglio', date: DAY_KEY } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Giovedi e completamente pieno, ti va un altro giorno?'));
+
+      const reply = await askReceptionist({ from: '396100000001', text: 'Sei libero giovedi?' });
+
+      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
+        message: [
+          {
+            functionResponse: {
+              name: 'check_day_availability',
+              response: { hasAvailability: false, freeSlots: [] },
+            },
+          },
+        ],
+      });
+      expect(reply).toBe('Giovedi e completamente pieno, ti va un altro giorno?');
+    });
+
+    it('restituisce hasAvailability true con lo slot libero quando la giornata non e completamente piena', async () => {
+      // Occupato fino alle 18:30 Roma (16:30 UTC): resta libero solo
+      // l-ultimo slot da 30 minuti prima della chiusura.
+      mockCheckAvailability.mockResolvedValue({
+        available: false,
+        busy: [{ start: DAY_START_UTC, end: '2026-07-30T16:30:00Z' }],
+      });
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'check_day_availability', args: { service: 'Taglio', date: DAY_KEY } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Libero solo alle 18:30, ti va bene?'));
+
+      await askReceptionist({ from: '396100000002', text: 'Sei libero giovedi?' });
+
+      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
+        message: [
+          {
+            functionResponse: {
+              name: 'check_day_availability',
+              response: { hasAvailability: true, freeSlots: ['2026-07-30T16:30:00.000Z'] },
+            },
+          },
+        ],
+      });
+    });
+
+    it('limita gli orari liberi restituiti a un massimo di 5, senza scaricare l-intera giornata sul modello', async () => {
+      mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'check_day_availability', args: { service: 'Taglio', date: DAY_KEY } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Ecco alcuni orari liberi.'));
+
+      await askReceptionist({ from: '396100000003', text: 'Sei libero giovedi?' });
+
+      const response = mockSendMessage.mock.calls[1][0].message[0].functionResponse.response;
+      expect(response.hasAvailability).toBe(true);
+      expect(response.freeSlots).toHaveLength(5);
+    });
+
+    it('un giorno di chiusura fissa restituisce hasAvailability false senza nemmeno interrogare il calendario', async () => {
+      // 2026-07-26 e' una domenica (giorno 7 nei closed_weekdays di prova).
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'check_day_availability', args: { service: 'Taglio', date: '2026-07-26' } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Di domenica siamo chiusi.'));
+
+      await askReceptionist({ from: '396100000004', text: 'Sei libero domenica?' });
+
+      expect(mockCheckAvailability).not.toHaveBeenCalled();
+      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
+        message: [
+          {
+            functionResponse: {
+              name: 'check_day_availability',
+              response: { hasAvailability: false, freeSlots: [] },
+            },
+          },
+        ],
+      });
+    });
+
+    it('rifiuta un nome di servizio non configurato senza chiamare il calendario per l-intera giornata', async () => {
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'check_day_availability', args: { service: 'Massaggio', date: DAY_KEY } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Non facciamo massaggi, mi dispiace.'));
+
+      await askReceptionist({ from: '396100000005', text: 'Un massaggio giovedi?' });
+
+      expect(mockCheckAvailability).not.toHaveBeenCalled();
+      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
+        message: [
+          {
+            functionResponse: {
+              name: 'check_day_availability',
+              response: { error: expect.stringContaining('Massaggio') },
+            },
+          },
+        ],
+      });
+    });
+  });
+
   it('rifiuta un nome di servizio non configurato senza chiamare il calendario', async () => {
     const start = '2026-07-30T14:00:00+02:00';
     mockSendMessage

@@ -140,6 +140,71 @@ function overlapsBreak(startIso: string, endIso: string, business: BusinessConfi
   );
 }
 
+// Quanti orari liberi di esempio restituire al massimo da
+// checkDayAvailability: al modello serve sapere che il giorno non e' pieno
+// e vedere qualche alternativa concreta, non l'intero elenco degli slot.
+const MAX_DAY_AVAILABILITY_SLOTS = 5;
+
+// Risponde a una domanda diversa da quella di checkAvailability ("questo
+// slot preciso e' libero?"): "c'e' un buco QUALUNQUE in questo giorno?".
+// Nato da un bug reale: con l'agenda piena, il modello continuava a
+// chiedere al cliente di indovinare un altro orario invece di concludere
+// da solo che l'intera giornata non aveva disponibilita' — nessuno
+// strumento gli permetteva di saperlo senza controllare slot per slot.
+// Una sola chiamata freebusy per l'intera fascia di apertura (via
+// checkAvailability, qui riusata solo per il suo campo busy) sostituisce N
+// controlli separati. La sovrapposizione con pausa pranzo, preavviso
+// minimo e giorni di chiusura e' calcolata qui, deterministicamente, mai
+// lasciata dedurre al modello — stessa disciplina di overlapsBreak.
+async function checkDayAvailability(
+  dayKey: string,
+  service: ServiceConfig,
+  business: BusinessConfig
+): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  const jsWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const isoWeekday = jsWeekday === 0 ? 7 : jsWeekday;
+  if (business.closedWeekdays.includes(isoWeekday)) {
+    return { hasAvailability: false, freeSlots: [] };
+  }
+
+  const dayStartMillis = zonedTimeToUtcMillis(dayKey, business.opensAt, business.timezone);
+  const dayEndMillis = zonedTimeToUtcMillis(dayKey, business.closesAt, business.timezone);
+
+  const { busy } = await checkAvailability(
+    new Date(dayStartMillis).toISOString(),
+    new Date(dayEndMillis).toISOString()
+  );
+  const busyIntervals = busy
+    .filter((interval) => interval.start && interval.end)
+    .map((interval) => ({
+      start: new Date(interval.start as string).getTime(),
+      end: new Date(interval.end as string).getTime(),
+    }));
+
+  const granularityMs = business.slotGranularityMinutes * 60_000;
+  const durationMs = service.durationMinutes * 60_000;
+  const freeSlots: string[] = [];
+
+  for (
+    let slotStart = dayStartMillis;
+    slotStart + durationMs <= dayEndMillis;
+    slotStart += granularityMs
+  ) {
+    const slotEnd = slotStart + durationMs;
+    const slotStartIso = new Date(slotStart).toISOString();
+
+    if (!hasEnoughNotice(slotStartIso, business.minNoticeHours)) continue;
+    if (overlapsBreak(slotStartIso, new Date(slotEnd).toISOString(), business)) continue;
+    if (busyIntervals.some((b) => intervalsOverlap(slotStart, slotEnd, b.start, b.end))) continue;
+
+    freeSlots.push(slotStartIso);
+    if (freeSlots.length >= MAX_DAY_AVAILABILITY_SLOTS) break;
+  }
+
+  return { hasAvailability: freeSlots.length > 0, freeSlots };
+}
+
 // Configurazione del salone (orari, servizi e le loro durate), letta da
 // Supabase invece che hardcoded nel prompt: cosi lo stesso motore serve
 // verticali diversi solo cambiando le righe in businesses/services, non il
@@ -259,9 +324,19 @@ check_availability ti risponde con un campo available (true/false): e'
 l'unico dato da cui dipende cosa dici al cliente sulla disponibilita' —
 non calcolare tu la sovrapposizione leggendo gli orari in busy (presente
 solo come riferimento, non e' per te da interpretare o da cui dedurre
-nulla). Se available e' true, procedi pure a proporre l'orario; se e'
-false, dillo onestamente al cliente e proponi di controllare un altro
-orario — non dire mai che un orario e' libero se available non e' true.
+nulla). Se available e' true, procedi pure a proporre l'orario.
+
+Se invece available e' false, NON limitarti a dirlo e a chiedere al
+cliente di indovinare un altro orario a caso: usa prima lo strumento
+check_day_availability per lo stesso giorno e servizio. Ti risponde con
+hasAvailability (se quel giorno ha almeno un orario libero) e freeSlots
+(alcuni orari liberi di esempio, gia' verificati). Se hasAvailability e'
+false, dillo chiaramente al cliente — quel giorno e' completamente pieno —
+e proponi di controllare un altro giorno, senza continuare a chiedergli
+altri orari nello stesso giorno. Se invece hasAvailability e' true,
+proponi uno degli orari in freeSlots (verificandolo comunque con
+check_availability, come sempre, prima di proporlo). Non dire mai che un
+orario e' libero se available non e' true.
 
 Non prenotare mai nello stesso turno in cui proponi un orario: prima
 proponi, poi aspetta che il cliente confermi esplicitamente (es. "si",
@@ -354,6 +429,27 @@ function buildTools(services: ServiceConfig[]): Tool[] {
               },
             },
             required: ['service', 'start'],
+          },
+        },
+        {
+          name: 'check_day_availability',
+          description:
+            "Controlla se il servizio richiesto ha almeno un orario libero in un giorno intero, con alcuni orari di esempio gia' verificati. Usalo quando un orario specifico risulta occupato, prima di chiedere al cliente di indovinarne un altro nello stesso giorno.",
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              service: {
+                type: Type.STRING,
+                format: 'enum',
+                enum: serviceNames,
+                description: 'Nome esatto del servizio richiesto dal cliente.',
+              },
+              date: {
+                type: Type.STRING,
+                description: 'Giorno da controllare, formato YYYY-MM-DD, es. 2026-07-25.',
+              },
+            },
+            required: ['service', 'date'],
           },
         },
         {
@@ -1023,6 +1119,19 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
           : null;
       }
       // Non e' un tentativo di scrittura: il testo lo compone il modello.
+      forcedFinalReply = null;
+    } else if (call.name === 'check_day_availability') {
+      const { service: serviceName, date } = call.args as { service: string; date: string };
+      const service = services.find((s) => s.name === serviceName);
+
+      if (!service) {
+        response = { error: `Servizio "${serviceName}" non configurato.` };
+      } else {
+        response = await checkDayAvailability(date, service, business);
+      }
+      // Puramente informativo, non tocca pendingProposal: la proposta
+      // resta legata solo a un controllo di check_availability su uno
+      // slot preciso (vedi sopra), mai a questo scan dell'intera giornata.
       forcedFinalReply = null;
     } else if (call.name === 'provide_client_name') {
       const { name: providedName } = call.args as { name: string };

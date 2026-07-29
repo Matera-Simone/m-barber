@@ -235,6 +235,10 @@ Sei la receptionist virtuale di ${business.name}. Rispondi in italiano, in
 modo naturale e cordiale, come farebbe una persona vera al telefono.
 
 Oggi e' ${new Date().toLocaleDateString('it-IT', { timeZone: business.timezone })}, fuso orario ${business.timezone}.
+Questa data e' sempre quella vera in questo momento, anche se in un turno
+precedente di questa stessa conversazione (anche tu stesso) hai detto o
+calcolato una data diversa: in caso di discrepanza, fidati sempre e solo
+di questo valore, mai di quanto detto prima.
 Orario di apertura: ${formatOpeningHours(business)}, tutti i
 giorni tranne ${formatClosedWeekdays(business.closedWeekdays)}.
 
@@ -459,13 +463,49 @@ interface SessionState {
   pendingProposal: PendingProposal | null;
 }
 
+// Sotto questa soglia di inattivita' la cronologia grezza si azzera (vedi
+// shouldResetHistory): un silenzio piu' lungo di una giornata lavorativa
+// tipica non deve lasciare in vita frasi del modello legate a un contesto
+// ormai superato.
+const HISTORY_STALE_HOURS = 6;
+
+// Oltre questa soglia di entry (non "messaggi utente": ogni chiamata di
+// strumento aggiunge piu' voci) la cronologia si azzera comunque, a
+// prescindere dalle date: igiene generale contro una crescita illimitata
+// del contesto, indipendente dal bug di ancoraggio.
+const HISTORY_MAX_ENTRIES = 60;
+
+// Vero se la cronologia grezza va azzerata prima di questo turno. Bug
+// osservato in produzione: il modello, in una conversazione molto lunga,
+// tende ad "ancorarsi" a una data che ha gia' menzionato lui stesso in un
+// turno precedente, ignorando la data corrente ricalcolata a ogni system
+// prompt (vedi CLAUDE.md). Un troncamento parziale non basterebbe: anche
+// tenendo solo le ultime N battute, le frasi del modello che citano la
+// data vecchia resterebbero nella history — serve azzerare del tutto.
+//
+// Due criteri indipendenti, entrambi sufficienti da soli:
+// - cambio di giorno locale nel fuso del salone dall'ultima attivita': e'
+//   il criterio piu' preciso, mirato esattamente al bug osservato (28->29
+//   luglio), a prescindere da quante ore siano effettivamente passate;
+// - inattivita' prolungata (HISTORY_STALE_HOURS): rete di sicurezza
+//   generica, cattura anche un silenzio lungo che non attraversa
+//   mezzanotte nel fuso del salone.
+function shouldResetHistory(lastUpdatedIso: string, timezone: string): boolean {
+  const inactivityHours = (Date.now() - new Date(lastUpdatedIso).getTime()) / 3_600_000;
+  if (inactivityHours >= HISTORY_STALE_HOURS) return true;
+
+  const lastDayKey = toDayKey(new Date(lastUpdatedIso), timezone);
+  const todayKey = toDayKey(new Date(), timezone);
+  return lastDayKey !== todayKey;
+}
+
 // Stato per numero di telefono, persistito su Supabase (tabella
 // conversation_sessions) cosi il modello ricorda cosa ha gia' proposto tra
 // un messaggio e l'altro anche tra riavvii e piu' istanze del server.
-async function loadSessionState(phone: string): Promise<SessionState> {
+async function loadSessionState(phone: string, timezone: string): Promise<SessionState> {
   const { data, error } = await supabase
     .from(CONVERSATION_SESSIONS_TABLE)
-    .select('history, pending_proposal')
+    .select('history, pending_proposal, updated_at')
     .eq('phone_number', phone)
     .maybeSingle();
 
@@ -474,10 +514,22 @@ async function loadSessionState(phone: string): Promise<SessionState> {
     return { history: [], pendingProposal: null };
   }
 
-  return {
-    history: (data?.history as Content[] | null) ?? [],
-    pendingProposal: (data?.pending_proposal as PendingProposal | null) ?? null,
-  };
+  const history = (data?.history as Content[] | null) ?? [];
+  const pendingProposal = (data?.pending_proposal as PendingProposal | null) ?? null;
+
+  // Il reset avviene solo qui, in lettura: non serve una scrittura separata
+  // su Supabase, la history vuota (o azzerata) restituita qui e' quella con
+  // cui la chat riparte, e il consueto saveSessionState di fine turno
+  // sovrascrive comunque l'intera riga con la nuova history del turno
+  // corrente — la propaga da sola.
+  if (data?.updated_at && shouldResetHistory(data.updated_at, timezone)) {
+    return { history: [], pendingProposal: null };
+  }
+  if (history.length > HISTORY_MAX_ENTRIES) {
+    return { history: [], pendingProposal: null };
+  }
+
+  return { history, pendingProposal };
 }
 
 async function saveSessionState(
@@ -889,7 +941,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
   }
   const { business, services } = config;
 
-  const session = await loadSessionState(from);
+  const session = await loadSessionState(from, business.timezone);
   let pendingProposal = session.pendingProposal;
   // Fonte di verita' per "il cliente e' nuovo": non un flag di sessione a
   // parte, ma la tabella clients stessa. null copre sia "nessuna riga" che

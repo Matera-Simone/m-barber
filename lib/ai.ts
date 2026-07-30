@@ -8,13 +8,16 @@ import {
 import { getClientName, upsertClientName } from './clients';
 import {
   bookAppointment,
+  buildCalendarClient,
   cancelAppointment,
   checkAvailability,
   intervalsOverlap,
   rescheduleAppointment,
+  type CalendarClient,
 } from './calendar';
 import { isAffirmativeConfirmation } from './confirmation';
 import { formatLocalDateTime, formatOwnerDateTime, toDayKey, zonedTimeToUtcMillis } from './dateFormat';
+import { getAuthenticatedGoogleClient } from './googleAuth';
 import { supabase } from './supabase';
 import { sendWhatsAppMessage } from './whatsapp';
 
@@ -85,6 +88,13 @@ interface BusinessConfig {
   slotGranularityMinutes: number;
   ownerPhoneNumber: string | null;
   minNoticeHours: number;
+  // Cache dell'access token OAuth Google (non il refresh token, quello
+  // resta solo in env): letta qui, nella stessa query gia' eseguita per
+  // il resto della configurazione, cosi' il caso "cache valida" non
+  // costa nessuna lettura Supabase in piu'. null finche' non e' mai
+  // stato fatto un refresh, o se e' scaduta.
+  googleAccessToken: string | null;
+  googleAccessTokenExpiresAt: string | null;
 }
 
 interface ServiceConfig {
@@ -157,6 +167,7 @@ const MAX_DAY_AVAILABILITY_SLOTS = 5;
 // minimo e giorni di chiusura e' calcolata qui, deterministicamente, mai
 // lasciata dedurre al modello — stessa disciplina di overlapsBreak.
 async function checkDayAvailability(
+  calendar: CalendarClient,
   dayKey: string,
   service: ServiceConfig,
   business: BusinessConfig
@@ -172,6 +183,7 @@ async function checkDayAvailability(
   const dayEndMillis = zonedTimeToUtcMillis(dayKey, business.closesAt, business.timezone);
 
   const { busy } = await checkAvailability(
+    calendar,
     new Date(dayStartMillis).toISOString(),
     new Date(dayEndMillis).toISOString()
   );
@@ -217,7 +229,7 @@ async function loadBusinessConfig(): Promise<{
   const { data: businessRow, error: businessError } = await supabase
     .from('businesses')
     .select(
-      'id, name, opens_at, closes_at, break_start, break_end, closed_weekdays, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours'
+      'id, name, opens_at, closes_at, break_start, break_end, closed_weekdays, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours, google_access_token, google_access_token_expires_at'
     )
     .limit(1)
     .maybeSingle();
@@ -249,6 +261,8 @@ async function loadBusinessConfig(): Promise<{
     slotGranularityMinutes: businessRow.slot_granularity_minutes,
     ownerPhoneNumber: businessRow.owner_phone_number ?? null,
     minNoticeHours: businessRow.min_notice_hours,
+    googleAccessToken: businessRow.google_access_token ?? null,
+    googleAccessTokenExpiresAt: businessRow.google_access_token_expires_at ?? null,
   };
 
   const services: ServiceConfig[] = (serviceRows ?? []).map((row) => ({
@@ -750,6 +764,7 @@ interface ToolContext {
   services: ServiceConfig[];
   pendingProposal: PendingProposal | null;
   isFirstToolCallThisTurn: boolean;
+  calendar: CalendarClient;
 }
 
 // forcedReply e' dichiarato esplicitamente da ognuno dei percorsi qui
@@ -877,7 +892,12 @@ async function handleRescheduleAppointment(
     appointment.durationMinutes;
   const newEnd = addMinutesIso(args.new_start, durationMinutes);
 
-  const outcome = await rescheduleAppointment(appointment.calendarEventId, args.new_start, newEnd);
+  const outcome = await rescheduleAppointment(
+    ctx.calendar,
+    appointment.calendarEventId,
+    args.new_start,
+    newEnd
+  );
 
   if (outcome.success) {
     const saved = await updateAppointmentTime(appointment.id, args.new_start, newEnd, durationMinutes);
@@ -1014,7 +1034,7 @@ async function handleCancelAppointment(
     };
   }
 
-  const outcome = await cancelAppointment(appointment.calendarEventId);
+  const outcome = await cancelAppointment(ctx.calendar, appointment.calendarEventId);
 
   if (outcome.success) {
     const saved = await cancelAppointmentRecord(appointment.id);
@@ -1110,6 +1130,38 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
   }
   const { business, services } = config;
 
+  // Un solo client Google autenticato per l'intero turno, riusato per
+  // tutte le chiamate calendario che seguono (non piu' uno per singola
+  // chiamata): la causa concreta di piu' scambi OAuth nello stesso turno
+  // quando il modello incatena strumenti diversi che toccano il
+  // calendario. getAuthenticatedGoogleClient riusa il token in cache su
+  // business (piggyback sulla stessa riga appena letta da
+  // loadBusinessConfig) quando ancora valido, evitando il refresh anche
+  // tra un turno e l'altro.
+  const authResult = await timePhase(`${from} oauth`, () =>
+    getAuthenticatedGoogleClient({
+      accessToken: business.googleAccessToken,
+      expiresAt: business.googleAccessTokenExpiresAt,
+    })
+  );
+  const calendarClient = buildCalendarClient(authResult.client);
+
+  if (authResult.refreshedToken) {
+    const { error } = await supabase
+      .from('businesses')
+      .update({
+        google_access_token: authResult.refreshedToken.accessToken,
+        google_access_token_expires_at: authResult.refreshedToken.expiresAt,
+      })
+      .eq('id', business.id);
+    if (error) {
+      // Solo la cache non si aggiorna: il turno corrente ha comunque un
+      // client valido in mano (authResult.client), nessun impatto sul
+      // cliente. Il prossimo turno rifara' semplicemente un refresh.
+      console.error('Errore nel salvare la cache del token OAuth Google su Supabase:', error);
+    }
+  }
+
   const session = await timePhase(`${from} session_load`, () =>
     loadSessionState(from, business.timezone)
   );
@@ -1176,7 +1228,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
         response = { error: `Servizio "${serviceName}" non configurato.` };
       } else {
         const end = addMinutesIso(start, service.durationMinutes);
-        const availability = await checkAvailability(start, end);
+        const availability = await checkAvailability(calendarClient, start, end);
         // Il calendario Google non sa nulla della pausa pranzo: un
         // risultato libero (per Google) va comunque forzato a occupato se
         // lo slot si sovrappone, anche solo parzialmente, alla pausa
@@ -1209,7 +1261,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
       if (!service) {
         response = { error: `Servizio "${serviceName}" non configurato.` };
       } else {
-        response = await checkDayAvailability(date, service, business);
+        response = await checkDayAvailability(calendarClient, date, service, business);
       }
       // Puramente informativo, non tocca pendingProposal: la proposta
       // resta legata solo a un controllo di check_availability su uno
@@ -1297,7 +1349,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
           // includerlo. from arriva da WhatsApp come sole cifre (senza
           // '+'), lo aggiungiamo qui per leggibilita' su Calendar.
           const description = `Cliente: +${from} · Prenotato via WhatsApp`;
-          const outcome = await bookAppointment(start, end, summary, description);
+          const outcome = await bookAppointment(calendarClient, start, end, summary, description);
 
           if (outcome.success) {
             const saved = await insertAppointment({
@@ -1357,6 +1409,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
         services,
         pendingProposal,
         isFirstToolCallThisTurn,
+        calendar: calendarClient,
       });
       response = outcome.response;
       pendingProposal = outcome.pendingProposal;
@@ -1370,6 +1423,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
         services,
         pendingProposal,
         isFirstToolCallThisTurn,
+        calendar: calendarClient,
       });
       response = outcome.response;
       pendingProposal = outcome.pendingProposal;

@@ -33,6 +33,10 @@ jest.mock('@/lib/calendar', () => {
     bookAppointment: mockBookAppointment,
     rescheduleAppointment: mockRescheduleAppointment,
     cancelAppointment: mockCancelAppointment,
+    // Solo un segnaposto opaco: askReceptionist lo costruisce una volta
+    // per turno e lo inoltra alle funzioni sopra, che qui sono comunque
+    // mockate — nessun test dipende dalla sua identita' reale.
+    buildCalendarClient: jest.fn(() => 'fake-calendar-client'),
     intervalsOverlap,
     __mocks: {
       mockCheckAvailability,
@@ -40,6 +44,16 @@ jest.mock('@/lib/calendar', () => {
       mockRescheduleAppointment,
       mockCancelAppointment,
     },
+  };
+});
+
+jest.mock('@/lib/googleAuth', () => {
+  const mockGetAuthenticatedGoogleClient = jest.fn().mockResolvedValue({
+    client: 'fake-oauth-client',
+  });
+  return {
+    getAuthenticatedGoogleClient: mockGetAuthenticatedGoogleClient,
+    __mocks: { mockGetAuthenticatedGoogleClient },
   };
 });
 
@@ -56,6 +70,10 @@ jest.mock('@/lib/supabase', () => {
   const mockBusinessMaybeSingle = jest.fn();
   const mockBusinessLimit = jest.fn(() => ({ maybeSingle: mockBusinessMaybeSingle }));
   const mockBusinessSelect = jest.fn(() => ({ limit: mockBusinessLimit }));
+  // businesses: .update(...).eq('id', id) — usata solo per persistere la
+  // cache del token OAuth Google quando avviene un vero refresh.
+  const mockBusinessUpdateEq = jest.fn();
+  const mockBusinessUpdate = jest.fn(() => ({ eq: mockBusinessUpdateEq }));
 
   // services: .select(...).eq('business_id', id) risolve direttamente
   const mockServicesEq = jest.fn();
@@ -84,7 +102,7 @@ jest.mock('@/lib/supabase', () => {
   const mockClientsUpsert = jest.fn();
 
   const mockFrom = jest.fn((table: string) => {
-    if (table === 'businesses') return { select: mockBusinessSelect };
+    if (table === 'businesses') return { select: mockBusinessSelect, update: mockBusinessUpdate };
     if (table === 'services') return { select: mockServicesSelect };
     if (table === 'appointments') {
       return {
@@ -106,6 +124,8 @@ jest.mock('@/lib/supabase', () => {
       mockBusinessSelect,
       mockBusinessLimit,
       mockBusinessMaybeSingle,
+      mockBusinessUpdate,
+      mockBusinessUpdateEq,
       mockServicesSelect,
       mockServicesEq,
       mockSessionSelect,
@@ -135,9 +155,12 @@ const { mockSendMessage, mockGetHistory, mockChatsCreate } =
 const { mockCheckAvailability, mockBookAppointment, mockRescheduleAppointment, mockCancelAppointment } =
   jest.requireMock('@/lib/calendar').__mocks;
 const { mockSendWhatsAppMessage } = jest.requireMock('@/lib/whatsapp').__mocks;
+const { mockGetAuthenticatedGoogleClient } = jest.requireMock('@/lib/googleAuth').__mocks;
 const {
   mockFrom,
   mockBusinessMaybeSingle,
+  mockBusinessUpdate,
+  mockBusinessUpdateEq,
   mockServicesEq,
   mockSessionMaybeSingle,
   mockUpsert,
@@ -265,6 +288,7 @@ describe('askReceptionist', () => {
     mockAppointmentsInsert.mockResolvedValue({ error: null });
     mockAppointmentsOrder.mockResolvedValue({ data: [], error: null });
     mockAppointmentsUpdateEq.mockResolvedValue({ error: null });
+    mockBusinessUpdateEq.mockResolvedValue({ error: null });
     // Cliente gia' noto per default: la maggior parte dei test qui sotto
     // riguarda il flusso di prenotazione gia' esistente, non il cancello sul
     // nome. I test dedicati al cancello (describe più sotto) sovrascrivono
@@ -287,6 +311,52 @@ describe('askReceptionist', () => {
     expect(createArgs.config.tools[0].functionDeclarations[0].parameters.properties.service.enum).toEqual(
       ['Taglio', 'Barba', 'Taglio e barba']
     );
+  });
+
+  it('costruisce un solo client Google per l-intero turno, passato invariato a ogni chiamata calendario', async () => {
+    mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
+    const start = '2026-07-30T14:00:00+02:00';
+    mockSendMessage
+      .mockResolvedValueOnce(
+        fakeResponse('', [{ name: 'check_availability', args: { service: 'Taglio', start } }])
+      )
+      .mockResolvedValueOnce(fakeResponse('Libero, ti va bene?'));
+
+    await askReceptionist({ from: '396300000001', text: 'Sei libero alle 14?' });
+
+    // Un client costruito una volta, non uno per chiamata: getAuthenticatedGoogleClient
+    // va invocato esattamente una volta per turno, indipendentemente da
+    // quante chiamate calendario avvengano in quel turno.
+    expect(mockGetAuthenticatedGoogleClient).toHaveBeenCalledTimes(1);
+    expect(mockGetAuthenticatedGoogleClient).toHaveBeenCalledWith({
+      accessToken: null,
+      expiresAt: null,
+    });
+    expect(mockCheckAvailability).toHaveBeenCalledWith('fake-calendar-client', start, expectedEnd(start, 30));
+  });
+
+  it('persiste in businesses il token OAuth quando getAuthenticatedGoogleClient segnala un vero refresh', async () => {
+    mockGetAuthenticatedGoogleClient.mockResolvedValueOnce({
+      client: 'fake-oauth-client',
+      refreshedToken: { accessToken: 'nuovo-token', expiresAt: '2026-07-30T16:00:00.000Z' },
+    });
+    mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+    await askReceptionist({ from: '396300000002', text: 'Ciao' });
+
+    expect(mockBusinessUpdate).toHaveBeenCalledWith({
+      google_access_token: 'nuovo-token',
+      google_access_token_expires_at: '2026-07-30T16:00:00.000Z',
+    });
+    expect(mockBusinessUpdateEq).toHaveBeenCalledWith('id', 'biz-1');
+  });
+
+  it('non scrive nulla su businesses se getAuthenticatedGoogleClient non segnala nessun refresh (cache gia valida)', async () => {
+    mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+    await askReceptionist({ from: '396300000003', text: 'Ciao' });
+
+    expect(mockBusinessUpdate).not.toHaveBeenCalled();
   });
 
   it('senza pausa configurata, descrive l-orario come una singola fascia continua', async () => {
@@ -383,7 +453,7 @@ describe('askReceptionist', () => {
 
     const reply = await askReceptionist({ from: '393333333333', text: 'Sei libero alle 14?' });
 
-    expect(mockCheckAvailability).toHaveBeenCalledWith(start, expectedEnd(start, 30));
+    expect(mockCheckAvailability).toHaveBeenCalledWith('fake-calendar-client', start, expectedEnd(start, 30));
     expect(reply).toBe('Giovedi alle 14 e libero, ti va bene?');
   });
 
@@ -403,7 +473,7 @@ describe('askReceptionist', () => {
     await askReceptionist({ from: '394444444444', text: 'Rasatura alle 14?' });
 
     // 45 minuti su una griglia da 30 arrotonda a 60, non tronca a 30.
-    expect(mockCheckAvailability).toHaveBeenCalledWith(start, expectedEnd(start, 60));
+    expect(mockCheckAvailability).toHaveBeenCalledWith('fake-calendar-client', start, expectedEnd(start, 60));
   });
 
   describe('check_day_availability', () => {
@@ -721,7 +791,7 @@ describe('askReceptionist', () => {
 
     const reply = await askReceptionist({ from: '399999999999', text: 'Si, confermo' });
 
-    expect(mockBookAppointment).toHaveBeenCalledWith(
+    expect(mockBookAppointment).toHaveBeenCalledWith('fake-calendar-client', 
       start,
       expectedEnd(start, 30),
       'Taglio - Mario Rossi',
@@ -1214,7 +1284,7 @@ describe('askReceptionist', () => {
       expect(mockClientsUpsert).toHaveBeenCalledWith(
         expect.objectContaining({ phone_number: '390000000308', name: 'Simone Matera' })
       );
-      expect(mockBookAppointment).toHaveBeenCalledWith(
+      expect(mockBookAppointment).toHaveBeenCalledWith('fake-calendar-client', 
         start,
         expectedEnd(start, 30),
         'Taglio',
@@ -1656,7 +1726,7 @@ describe('askReceptionist', () => {
 
       await askReceptionist({ from: '390000000013', text: 'Va bene, confermo' });
 
-      expect(mockBookAppointment).toHaveBeenCalledWith(
+      expect(mockBookAppointment).toHaveBeenCalledWith('fake-calendar-client', 
         start,
         expectedEnd(start, 30),
         'Taglio - Mario',
@@ -1751,7 +1821,7 @@ describe('askReceptionist', () => {
 
       await askReceptionist({ from: '390000000016', text: 'puoi fare le 16 invece?' });
 
-      expect(mockCheckAvailability).toHaveBeenCalledWith(newStart, expectedEnd(newStart, 30));
+      expect(mockCheckAvailability).toHaveBeenCalledWith('fake-calendar-client', newStart, expectedEnd(newStart, 30));
       expect(mockUpsert).toHaveBeenCalledWith(
         expect.objectContaining({
           pending_proposal: expect.objectContaining({ service: 'Taglio', start: newStart }),
@@ -1948,7 +2018,7 @@ describe('askReceptionist', () => {
 
       const secondReply = await askReceptionist({ from: '391100000030', text: 'Si, confermo' });
 
-      expect(mockRescheduleAppointment).toHaveBeenCalledWith(
+      expect(mockRescheduleAppointment).toHaveBeenCalledWith('fake-calendar-client', 
         'evt-original-1',
         newStart,
         expectedEnd(newStart, 30)
@@ -2015,7 +2085,7 @@ describe('askReceptionist', () => {
 
       await askReceptionist({ from: '391100000006', text: 'Si, va bene, confermo' });
 
-      expect(mockRescheduleAppointment).toHaveBeenCalledWith(
+      expect(mockRescheduleAppointment).toHaveBeenCalledWith('fake-calendar-client', 
         'evt-original-1',
         newStart,
         expectedEnd(newStart, 30)
@@ -2156,7 +2226,7 @@ describe('askReceptionist', () => {
 
       await askReceptionist({ from: '391100000020', text: 'Si, confermo' });
 
-      expect(mockRescheduleAppointment).toHaveBeenCalledWith(
+      expect(mockRescheduleAppointment).toHaveBeenCalledWith('fake-calendar-client', 
         'evt-12',
         newStart,
         expectedEnd(newStart, 30)
@@ -2356,7 +2426,7 @@ describe('askReceptionist', () => {
 
       const reply = await askReceptionist({ from: '391200000030', text: 'Si, confermo' });
 
-      expect(mockCancelAppointment).toHaveBeenCalledWith('evt-original-1');
+      expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-original-1');
       expect(reply).toBe('Cancellato!');
     });
 
@@ -2421,7 +2491,7 @@ describe('askReceptionist', () => {
 
       await askReceptionist({ from: '391200000006', text: 'Si, confermo, cancella pure' });
 
-      expect(mockCancelAppointment).toHaveBeenCalledWith('evt-original-1');
+      expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-original-1');
       expect(mockAppointmentsUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
       expect(mockSendWhatsAppMessage).toHaveBeenCalledWith(
         '+390000000000',
@@ -2554,7 +2624,7 @@ describe('askReceptionist', () => {
 
       await askReceptionist({ from: '391200000020', text: 'Si, confermo, cancella pure' });
 
-      expect(mockCancelAppointment).toHaveBeenCalledWith('evt-12');
+      expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-12');
       expect(mockCancelAppointment).not.toHaveBeenCalledWith('evt-11');
       expect(mockAppointmentsUpdateEq).toHaveBeenCalledWith('id', 'appt-12');
     });

@@ -1,26 +1,22 @@
 import { google } from 'googleapis';
 import { getOAuthClient } from './googleAuth';
 
-// Un OAuth2Client nuovo (nessun access token in cache, solo il refresh
-// token) a ogni chiamata: getAccessToken() forza — e rende misurabile —
-// lo scambio con oauth2.googleapis.com prima della vera chiamata
-// Calendar, ogni singola volta che questa funzione viene invocata. Se il
-// modello incatena piu' strumenti che toccano il calendario nello stesso
-// turno (es. check_availability, check_day_availability, di nuovo
-// check_availability, poi book_appointment), questo scambio si ripete
-// una volta per ciascuno — non e' ancora una cache condivisa tra
-// invocazioni (valutata separatamente, vedi CLAUDE.md).
-async function getCalendarClient() {
-  const oauth2Client = getOAuthClient();
-  oauth2Client.setCredentials({
-    refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
-  });
+// Tipo del client Calendar gia' autenticato, costruito una sola volta
+// per turno da chi orchestra (askReceptionist, via
+// getAuthenticatedGoogleClient) e passato qui come parametro — non piu'
+// costruito da ciascuna funzione. Vedi CLAUDE.md, "Debiti noti": prima
+// ogni chiamata rifaceva per intero lo scambio OAuth, anche piu' volte
+// nello stesso turno se il modello incatenava piu' strumenti che
+// toccano il calendario.
+export type CalendarClient = ReturnType<typeof google.calendar>;
 
-  const tokenStart = Date.now();
-  await oauth2Client.getAccessToken();
-  console.log(`[timing] oauth_token fine (${Date.now() - tokenStart}ms)`);
-
-  return google.calendar({ version: 'v3', auth: oauth2Client });
+// Costruisce il client Calendar da un OAuth2Client gia' autenticato (da
+// getAuthenticatedGoogleClient in lib/googleAuth.ts): incapsula qui
+// l'unico punto che importa 'googleapis' per farlo, cosi' chi orchestra
+// il turno (askReceptionist) non deve conoscere l'API di google.calendar
+// direttamente.
+export function buildCalendarClient(auth: ReturnType<typeof getOAuthClient>): CalendarClient {
+  return google.calendar({ version: 'v3', auth });
 }
 
 // Esportata per riuso: e' la stessa logica di sovrapposizione che serve
@@ -50,11 +46,15 @@ export function getGoogleCalendarUrl(): string {
  * del calendario configurato. Se il refresh token e' stato revocato o e'
  * scaduto, o le credenziali OAuth non sono valide, questa chiamata
  * fallisce genuinamente — non e' un controllo sulla sola presenza delle
- * env var.
+ * env var. Usata solo per lo stato della dashboard (getSystemStatus),
+ * non nel percorso caldo di una prenotazione: costruisce il proprio
+ * client al volo, senza cache, non ne ha bisogno.
  */
 export async function checkCalendarConnection(): Promise<boolean> {
   try {
-    const calendar = await getCalendarClient();
+    const oauth2Client = getOAuthClient();
+    oauth2Client.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN });
+    const calendar = google.calendar({ version: 'v3', auth: oauth2Client });
     const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
     await calendar.calendars.get({ calendarId });
     return true;
@@ -72,8 +72,7 @@ export async function checkCalendarConnection(): Promise<boolean> {
  * libero, esattamente come non gli lasciamo calcolare conferme o fusi
  * orari altrove nel motore.
  */
-export async function checkAvailability(startISO: string, endISO: string) {
-  const calendar = await getCalendarClient();
+export async function checkAvailability(calendar: CalendarClient, startISO: string, endISO: string) {
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   const res = await calendar.freebusy.query({
@@ -114,12 +113,12 @@ type BookAppointmentResult =
  * riuscita).
  */
 export async function bookAppointment(
+  calendar: CalendarClient,
   startISO: string,
   endISO: string,
   summary: string,
   description: string
 ): Promise<BookAppointmentResult> {
-  const calendar = await getCalendarClient();
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   try {
@@ -162,11 +161,11 @@ type CalendarWriteResult = { success: true } | { success: false; reason: string 
  * prima di dire che e' andata a buon fine.
  */
 export async function rescheduleAppointment(
+  calendar: CalendarClient,
   eventId: string,
   startISO: string,
   endISO: string
 ): Promise<CalendarWriteResult> {
-  const calendar = await getCalendarClient();
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   try {
@@ -203,8 +202,10 @@ export async function rescheduleAppointment(
  * rileggiamo l'evento per verificare l'esito: se non esiste piu' (l'API
  * lancia un errore) o risulta 'cancelled', la cancellazione e' riuscita.
  */
-export async function cancelAppointment(eventId: string): Promise<CalendarWriteResult> {
-  const calendar = await getCalendarClient();
+export async function cancelAppointment(
+  calendar: CalendarClient,
+  eventId: string
+): Promise<CalendarWriteResult> {
   const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
 
   try {

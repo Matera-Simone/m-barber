@@ -36,6 +36,21 @@ import {
   rescheduleAppointment,
 } from '@/lib/calendar';
 
+// Le funzioni sul percorso caldo ricevono ora il client gia' autenticato
+// (non lo costruiscono piu' da sole, vedi lib/calendar.ts): questo finto
+// client punta alle stesse mock usate per asserire le chiamate, esattamente
+// come l'oggetto che google.calendar(...) restituirebbe davvero.
+const fakeCalendar = {
+  freebusy: { query: mockFreebusyQuery },
+  events: {
+    insert: mockEventsInsert,
+    get: mockEventsGet,
+    patch: mockEventsPatch,
+    delete: mockEventsDelete,
+  },
+  calendars: { get: mockCalendarsGet },
+} as unknown as Parameters<typeof checkAvailability>[0];
+
 describe('getGoogleCalendarUrl', () => {
   const originalCalendarId = process.env.GOOGLE_CALENDAR_ID;
 
@@ -106,7 +121,7 @@ describe('checkAvailability', () => {
       data: { calendars: { primary: { busy: [] } } },
     });
 
-    const result = await checkAvailability('2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
+    const result = await checkAvailability(fakeCalendar, '2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
 
     expect(result).toEqual({ available: true, busy: [] });
   });
@@ -126,7 +141,7 @@ describe('checkAvailability', () => {
       },
     });
 
-    const result = await checkAvailability('2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
+    const result = await checkAvailability(fakeCalendar, '2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
 
     expect(result.available).toBe(false);
   });
@@ -144,7 +159,7 @@ describe('checkAvailability', () => {
       },
     });
 
-    const result = await checkAvailability('2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
+    const result = await checkAvailability(fakeCalendar, '2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
 
     expect(result.available).toBe(false);
   });
@@ -160,7 +175,7 @@ describe('checkAvailability', () => {
       },
     });
 
-    const result = await checkAvailability('2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
+    const result = await checkAvailability(fakeCalendar, '2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
 
     expect(result.available).toBe(true);
   });
@@ -179,7 +194,7 @@ describe('checkAvailability', () => {
       },
     });
 
-    const result = await checkAvailability('2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
+    const result = await checkAvailability(fakeCalendar, '2026-07-26T12:00:00+02:00', '2026-07-26T12:30:00+02:00');
 
     expect(result.available).toBe(false);
   });
@@ -194,7 +209,7 @@ describe('bookAppointment', () => {
     mockEventsInsert.mockResolvedValue({ data: { id: 'evt-123' } });
     mockEventsGet.mockResolvedValue({ data: { status: 'confirmed' } });
 
-    const result = await bookAppointment(
+    const result = await bookAppointment(fakeCalendar, 
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
       'Taglio - Mario Rossi',
@@ -211,7 +226,7 @@ describe('bookAppointment', () => {
     mockEventsInsert.mockResolvedValue({ data: { id: 'evt-123' } });
     mockEventsGet.mockResolvedValue({ data: { status: 'confirmed' } });
 
-    await bookAppointment(
+    await bookAppointment(fakeCalendar, 
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
       'Taglio - Mario Rossi',
@@ -231,7 +246,7 @@ describe('bookAppointment', () => {
   it('non conferma se Google Calendar non restituisce un id evento', async () => {
     mockEventsInsert.mockResolvedValue({ data: {} });
 
-    const result = await bookAppointment(
+    const result = await bookAppointment(fakeCalendar, 
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
       'Taglio - Mario Rossi',
@@ -246,7 +261,7 @@ describe('bookAppointment', () => {
     mockEventsInsert.mockResolvedValue({ data: { id: 'evt-123' } });
     mockEventsGet.mockResolvedValue({ data: { status: 'cancelled' } });
 
-    const result = await bookAppointment(
+    const result = await bookAppointment(fakeCalendar, 
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
       'Taglio - Mario Rossi',
@@ -262,7 +277,7 @@ describe('bookAppointment', () => {
   it('gestisce onestamente un errore tecnico durante la scrittura', async () => {
     mockEventsInsert.mockRejectedValue(new Error('quota exceeded'));
 
-    const result = await bookAppointment(
+    const result = await bookAppointment(fakeCalendar, 
       '2026-07-25T14:00:00+02:00',
       '2026-07-25T15:00:00+02:00',
       'Taglio - Mario Rossi',
@@ -287,7 +302,7 @@ describe('rescheduleAppointment', () => {
       data: { status: 'confirmed', start: { dateTime: '2026-07-25T16:00:00+02:00' } },
     });
 
-    const result = await rescheduleAppointment(
+    const result = await rescheduleAppointment(fakeCalendar, 
       'evt-123',
       '2026-07-25T16:00:00+02:00',
       '2026-07-25T17:00:00+02:00'
@@ -305,7 +320,7 @@ describe('rescheduleAppointment', () => {
       data: { status: 'confirmed', start: { dateTime: '2026-07-25T14:00:00+02:00' } },
     });
 
-    const result = await rescheduleAppointment(
+    const result = await rescheduleAppointment(fakeCalendar, 
       'evt-123',
       '2026-07-25T16:00:00+02:00',
       '2026-07-25T17:00:00+02:00'
@@ -320,7 +335,7 @@ describe('rescheduleAppointment', () => {
       data: { status: 'cancelled', start: { dateTime: '2026-07-25T16:00:00+02:00' } },
     });
 
-    const result = await rescheduleAppointment(
+    const result = await rescheduleAppointment(fakeCalendar, 
       'evt-123',
       '2026-07-25T16:00:00+02:00',
       '2026-07-25T17:00:00+02:00'
@@ -332,7 +347,7 @@ describe('rescheduleAppointment', () => {
   it('gestisce onestamente un errore tecnico durante lo spostamento', async () => {
     mockEventsPatch.mockRejectedValue(new Error('quota exceeded'));
 
-    const result = await rescheduleAppointment(
+    const result = await rescheduleAppointment(fakeCalendar, 
       'evt-123',
       '2026-07-25T16:00:00+02:00',
       '2026-07-25T17:00:00+02:00'
@@ -352,7 +367,7 @@ describe('cancelAppointment', () => {
     mockEventsDelete.mockResolvedValue({});
     mockEventsGet.mockResolvedValue({ data: { status: 'cancelled' } });
 
-    const result = await cancelAppointment('evt-123');
+    const result = await cancelAppointment(fakeCalendar, 'evt-123');
 
     expect(result).toEqual({ success: true });
   });
@@ -361,7 +376,7 @@ describe('cancelAppointment', () => {
     mockEventsDelete.mockResolvedValue({});
     mockEventsGet.mockRejectedValue(new Error('Not Found'));
 
-    const result = await cancelAppointment('evt-123');
+    const result = await cancelAppointment(fakeCalendar, 'evt-123');
 
     expect(result).toEqual({ success: true });
   });
@@ -370,7 +385,7 @@ describe('cancelAppointment', () => {
     mockEventsDelete.mockResolvedValue({});
     mockEventsGet.mockResolvedValue({ data: { status: 'confirmed' } });
 
-    const result = await cancelAppointment('evt-123');
+    const result = await cancelAppointment(fakeCalendar, 'evt-123');
 
     expect(result).toEqual({ success: false, reason: expect.any(String) });
   });
@@ -378,7 +393,7 @@ describe('cancelAppointment', () => {
   it('gestisce onestamente un errore tecnico durante la cancellazione', async () => {
     mockEventsDelete.mockRejectedValue(new Error('quota exceeded'));
 
-    const result = await cancelAppointment('evt-123');
+    const result = await cancelAppointment(fakeCalendar, 'evt-123');
 
     expect(result).toEqual({ success: false, reason: expect.any(String) });
     expect(mockEventsGet).not.toHaveBeenCalled();

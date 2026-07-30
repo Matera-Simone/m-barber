@@ -194,19 +194,29 @@ un vero timeout uccide il processo a meta', un riepilogo finale non
 farebbe mai in tempo a stamparsi) per diagnosticare un futuro timeout
 dai log invece di doverlo ricostruire a mano.
 
-Resta da verificare, non ancora fatto: se la regione del progetto
-Supabase e' geograficamente lontana dalla regione della funzione Vercel
-(fra1) — non determinabile in modo affidabile da qui (nessun accesso
-alla Management API di Supabase ne' al dashboard autenticato); e se
-`NOTIFY_OWNER_ENABLED` sia effettivamente `true` in produzione (una
-notifica WhatsApp al professionista sarebbe un'altra chiamata esterna
-bloccante non ancora misurata in questo bilancio). Una cache condivisa
-dell'access token OAuth (non il refresh token, quello resta in env) e'
-stata valutata come probabile correzione reale ma non ancora
-implementata: richiede uno stato condiviso tra invocazioni (es. una
-colonna in `businesses` o una tabella dedicata con scadenza), decisione
-rimandata finche' non si conferma quale delle cause pesi di piu' nei
-log di produzione con la nuova strumentazione.
+Entrambe le cause confermate sono state corrette. Regione Supabase
+verificata: `eu-west-1` (Irlanda) contro `fra1` (Francoforte) delle
+funzioni Vercel — paesi diversi, salto di rete reale su ognuna delle
+chiamate Supabase per turno. `vercel.json` ora fissa `regions: ["dub1"]`
+(Dublino = `eu-west-1`, la stessa identica region del progetto Supabase,
+non solo la piu' vicina — disponibile anche sul piano Hobby, che sceglie
+una singola region). Cache dell'access token OAuth implementata:
+`getAuthenticatedGoogleClient` (`lib/googleAuth.ts`) riusa il token
+salvato su `businesses.google_access_token`/`google_access_token_expires_at`
+(letto nella stessa query di `loadBusinessConfig`, nessuna chiamata
+Supabase in piu' per il caso cache valida; margine di sicurezza di 5
+minuti prima della scadenza dichiarata da Google) invece di rifare lo
+scambio OAuth ad ogni chiamata. Il client autenticato viene inoltre
+costruito una sola volta per turno in `askReceptionist` (non piu' uno
+per singola chiamata calendario): `lib/calendar.ts` non costruisce piu'
+il proprio client in `checkAvailability`/`bookAppointment`/
+`rescheduleAppointment`/`cancelAppointment`, lo riceve gia' pronto.
+Verificato con due invocazioni reali separate (processi distinti, non
+la stessa esecuzione): la prima (4 chiamate calendario in un turno) ha
+fatto un solo scambio OAuth invece di 4; la seconda, subito dopo, ha
+riusato la cache e non ne ha fatto nessuno. `NOTIFY_OWNER_ENABLED` in
+produzione risulta non impostato (quindi disattivo, comportamento di
+default): confermato dal professionista, nessuna azione necessaria li'.
 
 Sospetto aperto, non confermato: un bug di produzione ha mostrato "oggi"
 bloccato su una data vecchia per piu' giorni consecutivi, sopravvivendo

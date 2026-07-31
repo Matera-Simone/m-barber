@@ -1,10 +1,16 @@
-import { groupUpcomingAppointmentsByDay, listConfirmedAppointments } from '@/lib/appointments';
+import {
+  RECENT_APPOINTMENTS_LIMIT,
+  groupUpcomingAppointmentsByDay,
+  listConfirmedAppointments,
+  listRecentAppointments,
+} from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
 import { getGoogleCalendarUrl } from '@/lib/calendar';
 import { getSystemStatus } from '@/lib/systemStatus';
 import BusinessLoadError from './components/BusinessLoadError';
 import DashboardNav from './components/DashboardNav';
 import DuplicateWarning from './components/DuplicateWarning';
+import RecentAppointments from './components/RecentAppointments';
 import StatusBanner from './components/StatusBanner';
 
 // I dati cambiano anche da fuori questa pagina (prenotazioni create via
@@ -22,8 +28,9 @@ export default async function Home() {
     return <BusinessLoadError />;
   }
 
-  const [appointments, status] = await Promise.all([
+  const [appointments, recentAppointments, status] = await Promise.all([
     listConfirmedAppointments(business.id),
+    listRecentAppointments(business.id, RECENT_APPOINTMENTS_LIMIT),
     getSystemStatus(),
   ]);
 
@@ -63,9 +70,13 @@ export default async function Home() {
 
       <section aria-labelledby="agenda-heading" className={SECTION_CLASSNAME}>
         <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Agenda</p>
-        <h2 id="agenda-heading" className="mt-1 font-heading text-xl text-ink">
-          Prossimi appuntamenti
-        </h2>
+        <div className="mt-1">
+          <RecentAppointments
+            initialItems={recentAppointments}
+            timezone={business.timezone}
+            businessId={business.id}
+          />
+        </div>
         <div className="mt-6 space-y-4">
           <a
             href={calendarUrl}

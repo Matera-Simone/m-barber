@@ -1,9 +1,7 @@
 import { checkCalendarConnection } from './calendar';
 import { getLastProcessedMessageAt } from './processedMessages';
-import { checkWhatsAppConnection } from './whatsapp';
 
 export interface SystemStatus {
-  whatsappConnected: boolean;
   calendarConnected: boolean;
   lastMessageAt: string | null;
 }
@@ -28,16 +26,20 @@ function withTimeout(promise: Promise<boolean>, ms: number): Promise<boolean> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
 }
 
-// Le tre verifiche riflettono un funzionamento controllato ora, non la sola
-// presenza di variabili d'ambiente: whatsappConnected/calendarConnected
-// derivano da chiamate reali alle rispettive API (vedi checkWhatsAppConnection
-// e checkCalendarConnection), non da un controllo di configurazione.
+// calendarConnected riflette un funzionamento controllato ora, non la sola
+// presenza di variabili d'ambiente: deriva da una chiamata reale all'API di
+// Google Calendar (vedi checkCalendarConnection), non da un controllo di
+// configurazione.
+//
+// Controllo WhatsApp temporaneamente rimosso da qui (non e' il canale in
+// uso in questa fase): checkWhatsAppConnection resta in lib/whatsapp.ts,
+// va solo reintrodotta qui e nell'Indicator di StatusBanner quando si
+// riprende a usare quel canale.
 export async function getSystemStatus(): Promise<SystemStatus> {
-  const [whatsappConnected, calendarConnected, lastMessageAt] = await Promise.all([
-    withTimeout(checkWhatsAppConnection(), STATUS_CHECK_TIMEOUT_MS),
+  const [calendarConnected, lastMessageAt] = await Promise.all([
     withTimeout(checkCalendarConnection(), STATUS_CHECK_TIMEOUT_MS),
     getLastProcessedMessageAt(),
   ]);
 
-  return { whatsappConnected, calendarConnected, lastMessageAt };
+  return { calendarConnected, lastMessageAt };
 }

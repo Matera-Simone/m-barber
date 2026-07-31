@@ -26,7 +26,6 @@ export default function StatusBanner({
 }) {
   return (
     <div className="flex flex-wrap gap-x-8 gap-y-3">
-      <Indicator ok={status.whatsappConnected} label="WhatsApp collegato" />
       <Indicator ok={status.calendarConnected} label="Google Calendar collegato" />
       <div className="flex items-center gap-2">
         <span className="text-sm text-ink/60">Ultimo messaggio ricevuto:</span>

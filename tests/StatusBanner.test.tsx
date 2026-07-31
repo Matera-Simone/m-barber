@@ -8,24 +8,18 @@ import StatusBanner from '@/app/components/StatusBanner';
 const TIMEZONE = 'Europe/Rome';
 
 describe('StatusBanner', () => {
-  it('mostra le etichette dei tre indicatori', () => {
+  it('mostra l-etichetta dell-indicatore Calendar', () => {
     render(
-      <StatusBanner
-        status={{ whatsappConnected: true, calendarConnected: false, lastMessageAt: null }}
-        timezone={TIMEZONE}
-      />
+      <StatusBanner status={{ calendarConnected: false, lastMessageAt: null }} timezone={TIMEZONE} />
     );
 
-    expect(screen.getByText('WhatsApp collegato')).toBeInTheDocument();
     expect(screen.getByText('Google Calendar collegato')).toBeInTheDocument();
+    expect(screen.queryByText('WhatsApp collegato')).not.toBeInTheDocument();
   });
 
   it('mostra "mai" se non e mai arrivato nessun messaggio', () => {
     render(
-      <StatusBanner
-        status={{ whatsappConnected: true, calendarConnected: true, lastMessageAt: null }}
-        timezone={TIMEZONE}
-      />
+      <StatusBanner status={{ calendarConnected: true, lastMessageAt: null }} timezone={TIMEZONE} />
     );
 
     expect(screen.getByText('mai')).toBeInTheDocument();
@@ -36,7 +30,7 @@ describe('StatusBanner', () => {
 
     render(
       <StatusBanner
-        status={{ whatsappConnected: true, calendarConnected: true, lastMessageAt: twoHoursAgo }}
+        status={{ calendarConnected: true, lastMessageAt: twoHoursAgo }}
         timezone={TIMEZONE}
       />
     );

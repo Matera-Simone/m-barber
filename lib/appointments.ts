@@ -1,5 +1,13 @@
 import { toDayKey } from './dateFormat';
+import {
+  RECENT_APPOINTMENTS_COLUMNS,
+  RECENT_APPOINTMENTS_LIMIT,
+  mapRecentAppointmentRow,
+  type RecentAppointmentItem,
+} from './recentAppointments';
 import { supabase } from './supabase';
+
+export { RECENT_APPOINTMENTS_LIMIT, type RecentAppointmentItem };
 
 const APPOINTMENTS_TABLE = 'appointments';
 
@@ -231,6 +239,35 @@ export async function listConfirmedAppointments(businessId: string): Promise<App
     startTime: row.start_time,
     endTime: row.end_time,
   }));
+}
+
+/**
+ * A differenza di listConfirmedAppointments (pensata per l'agenda, ordinata
+ * per orario dell'appuntamento), questa serve al riquadro "cosa e' appena
+ * successo" della dashboard: ordinata per updated_at decrescente, cosi' una
+ * prenotazione appena creata o appena spostata sale sempre in cima,
+ * indipendentemente da quando e' effettivamente l'appuntamento. Filtrata su
+ * status='confirmed' come le altre viste dashboard: una cancellazione non
+ * ha senso in una lista che si chiama "Prossimi appuntamenti".
+ */
+export async function listRecentAppointments(
+  businessId: string,
+  limit: number
+): Promise<RecentAppointmentItem[]> {
+  const { data, error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .select(RECENT_APPOINTMENTS_COLUMNS)
+    .eq('business_id', businessId)
+    .eq('status', 'confirmed')
+    .order('updated_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error('Errore nel caricare le prenotazioni recenti su Supabase:', error);
+    return [];
+  }
+
+  return (data ?? []).map(mapRecentAppointmentRow);
 }
 
 export interface AppointmentDayGroup {

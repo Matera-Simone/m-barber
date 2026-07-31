@@ -237,6 +237,82 @@ si aspetta un secondo episodio riproducibile, per non correggere un
 comportamento che potremmo star immaginando. Se ricompare, cercare in
 questa direzione prima di ripetere la ricerca sul calcolo della data.
 
+La sezione "Prossimi appuntamenti" della dashboard (`app/page.tsx`) e' ora
+un riquadro "vivo", non piu' solo link a Calendar + avviso duplicati:
+mostra le ultime 5 righe confermate toccate (create o spostate,
+`lib/recentAppointments.ts` + `listRecentAppointments` in
+`lib/appointments.ts`, ordinate per `updated_at` decrescente), con un
+puntino ambra pulsante sulle righe toccate nelle ultime 12h e un
+contatore "N nuove" accanto al titolo. Deliberatamente NON un elenco
+completo delle prenotazioni: resta un complemento al link Calendar, non
+un sostituto (principio del progetto). Un tentativo di polling
+client-side (fetch periodico ogni 15-20s) e' stato scartato dopo essersi
+rivelato inaffidabile in sviluppo (il fetch riusciva sempre, ma
+l'aggiornamento non si vedeva mai senza un refresh manuale, causa non
+isolata con certezza — non riprovarci prima di capire perche' falliva).
+La soluzione finale usa Supabase Realtime (sottoscrizione push via
+websocket ai cambiamenti della tabella `appointments`, componente client
+`RecentAppointments`), non un timer: quando la tabella cambia, il
+riquadro ricarica la cima della lista e anima in ingresso (scivolamento
+da destra + bagliore ambra che si dissolve, keyframe `row-enter` in
+`tailwind.config.ts`) solo le righe davvero nuove.
+
+Attivare Realtime ha richiesto due passaggi infrastrutturali mai fatti
+prima, entrambi verificati empiricamente riga per riga prima di scrivere
+codice: (1) la tabella `appointments` non era aggiunta alla pubblicazione
+`supabase_realtime` (Database → Publications su Supabase, "0 tables" —
+nessun evento arrivava nemmeno con la service role key, che pure bypassa
+RLS); (2) anche da autenticato, leggere `appointments` restituiva zero
+righe finche' non e' stata creata una policy RLS di sola lettura
+(`create policy ... for select to authenticated using (true)` — `using
+(true)` perche' oggi c'e' un solo salone, da restringere per
+`business_id` al momento del multi-tenant).
+
+Due bug reali (non solo di ambiente) trovati e corretti in questo ciclo.
+Il primo, di produzione: importare da `lib/appointments.ts` in un
+componente client porta con se', per transito, `lib/supabase.ts` — il
+client con la service role key — che webpack include allora nel bundle
+del browser, dove quella variabile d'ambiente non esiste (solo le
+`NEXT_PUBLIC_*` arrivano al client): crash reale in browser ("Error:
+supabaseKey is required"), non solo nei test. Corretto separando la
+forma pura dei dati (`RecentAppointmentItem`, le colonne della query, il
+mapper riga→oggetto) in `lib/recentAppointments.ts`, senza alcuna
+dipendenza da Supabase — importato sia dal server (service role) sia dal
+client (`lib/supabaseBrowser.ts`, anon key). Il secondo, piu' sottile:
+Supabase autorizza i `postgres_changes` di un canale al momento
+dell'ingresso, con il token presente in quel momento — impostarlo dopo
+non riautorizza retroattivamente un canale gia' unito. La sessione del
+componente client arriva dai cookie in modo asincrono (via
+`createBrowserClient`); il canale si sottoscriveva prima che quella
+sessione fosse pronta, quindi si univa come anonimo (RLS bloccava tutto,
+zero eventi consegnati, pur mostrando "SUBSCRIBED" — nessun errore
+visibile). Corretto aspettando esplicitamente `supabase.auth.getSession()`
+e chiamando `supabase.realtime.setAuth(token)` prima di sottoscrivere,
+invece di fidarsi del solo aggiornamento automatico interno di
+supabase-js.
+
+Trovato per caso durante la verifica dal vivo, non un sospetto: 4 righe
+confermate su Supabase risultavano gia' cancellate su Google Calendar
+(verificato incrociando ogni `calendar_event_id` via l'API Calendar) —
+avanzi di test di sessioni precedenti, cancellati direttamente su
+Calendar senza mai passare dal bot. Corrette a mano (status impostato a
+`cancelled`), ma il problema di fondo resta apertamente non risolto: il
+meccanismo "ATTENZIONE" esistente (vedi sopra) copre solo il caso in cui
+il bot stesso scrive e Calendar/Supabase finiscono disallineati nello
+stesso turno — non copre affatto una cancellazione o uno spostamento
+fatti direttamente su Calendar in un momento qualsiasi, che e' esattamente
+il modo in cui il prodotto vuole che il professionista lavori. Sia
+`findActiveAppointments` (reschedule/cancel via WhatsApp) sia questo
+nuovo riquadro condividono lo stesso punto cieco. Da affrontare come
+piano dedicato, non come correzione veloce.
+
+Indicatore WhatsApp rimosso temporaneamente da "Sta funzionando?"
+(`StatusBanner`, `getSystemStatus` in `lib/systemStatus.ts`): quel canale
+non e' in uso in questa fase (i test di questo ciclo sono passati tutti
+per la chat web). `checkWhatsAppConnection` resta intatta in
+`lib/whatsapp.ts`, semplicemente non piu' chiamata — va solo
+reintrodotta in entrambi i punti quando si riprende a usare WhatsApp.
+
 ## Prossimi anelli, in ordine
 
 1. Cancellazione/spostamento di un appuntamento esistente: oggi

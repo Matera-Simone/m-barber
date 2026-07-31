@@ -148,7 +148,7 @@ jest.mock('@/lib/supabase', () => {
 });
 
 import { askReceptionist, getVisibleHistory } from '@/lib/ai';
-import { formatOwnerDateTime } from '@/lib/dateFormat';
+import { formatOwnerDateTime, zonedTimeToUtcMillis } from '@/lib/dateFormat';
 
 const { mockSendMessage, mockGetHistory, mockChatsCreate } =
   jest.requireMock('@google/genai').__mocks;
@@ -185,6 +185,25 @@ function fakeResponse(text: string, functionCalls: Array<{ name: string; args: u
 // di fine atteso senza duplicare la costante nei singoli test.
 function expectedEnd(startIso: string, minutes: number): string {
   return new Date(new Date(startIso).getTime() + minutes * 60_000).toISOString();
+}
+
+// Una data fissa scritta a mano scade non appena il calendario reale la
+// raggiunge (bug riprodotto: due test di check_day_availability sono
+// diventati falsi negativi da soli quando "oggi" e' arrivato a coincidere
+// con la data hardcoded). startOffsetDays tiene il giorno scelto ben oltre
+// min_notice_hours a prescindere da quando girano i test; si avanza di un
+// giorno alla volta finche' non se ne trova uno non chiuso, stessa
+// aritmetica isoWeekday di lib/ai.ts (getUTCDay(), domenica 0 -> 7).
+function futureOpenDayKey(startOffsetDays: number, closedWeekdays: number[]): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + startOffsetDays);
+  while (true) {
+    const jsWeekday = date.getUTCDay();
+    const isoWeekday = jsWeekday === 0 ? 7 : jsWeekday;
+    if (!closedWeekdays.includes(isoWeekday)) break;
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return date.toISOString().slice(0, 10);
 }
 
 const DEFAULT_BUSINESS_ROW = {
@@ -477,13 +496,14 @@ describe('askReceptionist', () => {
   });
 
   describe('check_day_availability', () => {
-    // 2026-07-30 e' un giovedi (2026-07-25 e' un sabato, vedi
-    // tests/dateFormat.test.ts): non e' nei closed_weekdays di prova ([1,
-    // 7] = lunedi e domenica). 09:00-19:00 a Roma in luglio (CEST, +2) e'
-    // 07:00-17:00 UTC.
-    const DAY_KEY = '2026-07-30';
-    const DAY_START_UTC = '2026-07-30T07:00:00Z';
-    const DAY_END_UTC = '2026-07-30T17:00:00Z';
+    // Giorno relativo a "oggi" (7 giorni avanti, poi il primo non chiuso
+    // tra i closed_weekdays di prova [1, 7] = lunedi e domenica), non una
+    // data scritta a mano: zonedTimeToUtcMillis calcola da solo l'offset
+    // UTC corretto per quella data specifica (CEST/CET), niente aritmetica
+    // di fuso orario fissa da tenere aggiornata a mano.
+    const DAY_KEY = futureOpenDayKey(7, [1, 7]);
+    const DAY_START_UTC = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:00:00', 'Europe/Rome')).toISOString();
+    const DAY_END_UTC = new Date(zonedTimeToUtcMillis(DAY_KEY, '19:00:00', 'Europe/Rome')).toISOString();
 
     it('bug corretto: giornata completamente piena restituisce hasAvailability false invece di lasciare che il modello chieda un altro orario a caso', async () => {
       mockCheckAvailability.mockResolvedValue({
@@ -514,11 +534,14 @@ describe('askReceptionist', () => {
     });
 
     it('restituisce hasAvailability true con lo slot libero quando la giornata non e completamente piena', async () => {
-      // Occupato fino alle 18:30 Roma (16:30 UTC): resta libero solo
-      // l-ultimo slot da 30 minuti prima della chiusura.
+      // Occupato fino alle 18:30 Roma: resta libero solo l-ultimo slot da
+      // 30 minuti prima della chiusura.
+      const busyUntilUTC = new Date(
+        zonedTimeToUtcMillis(DAY_KEY, '18:30:00', 'Europe/Rome')
+      ).toISOString();
       mockCheckAvailability.mockResolvedValue({
         available: false,
-        busy: [{ start: DAY_START_UTC, end: '2026-07-30T16:30:00Z' }],
+        busy: [{ start: DAY_START_UTC, end: busyUntilUTC }],
       });
       mockSendMessage
         .mockResolvedValueOnce(
@@ -535,7 +558,7 @@ describe('askReceptionist', () => {
           {
             functionResponse: {
               name: 'check_day_availability',
-              response: { hasAvailability: true, freeSlots: ['2026-07-30T16:30:00.000Z'] },
+              response: { hasAvailability: true, freeSlots: [busyUntilUTC] },
             },
           },
         ],

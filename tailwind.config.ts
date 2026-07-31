@@ -17,6 +17,40 @@ const config: Config = {
         sans: ['var(--font-sans)', 'sans-serif'],
         mono: ['var(--font-mono)', 'monospace'],
       },
+      keyframes: {
+        // Puntino "recente": pulsazione lenta di scala+opacita', non un
+        // lampeggio (niente animate-pulse di default, troppo rapido).
+        'pulse-dot': {
+          '0%, 100%': { transform: 'scale(1)', opacity: '1' },
+          '50%': { transform: 'scale(1.15)', opacity: '0.6' },
+        },
+        // Riga davvero nuova nel riquadro "vivo" (arrivata via Supabase
+        // Realtime): scivola da destra mentre appare, con un bagliore
+        // ambra (rust, stessa palette) che resta per il primo tratto e poi
+        // si dissolve — un solo keyframe invece di due animazioni separate
+        // da sincronizzare.
+        'row-enter': {
+          '0%': {
+            opacity: '0',
+            transform: 'translateX(24px)',
+            backgroundColor: 'rgba(184, 114, 46, 0.18)',
+          },
+          '60%': {
+            opacity: '1',
+            transform: 'translateX(0)',
+            backgroundColor: 'rgba(184, 114, 46, 0.18)',
+          },
+          '100%': {
+            opacity: '1',
+            transform: 'translateX(0)',
+            backgroundColor: 'rgba(184, 114, 46, 0)',
+          },
+        },
+      },
+      animation: {
+        'pulse-dot': 'pulse-dot 2.5s ease-in-out infinite',
+        'row-enter': 'row-enter 1.8s ease-out',
+      },
     },
   },
   plugins: [],

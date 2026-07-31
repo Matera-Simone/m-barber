@@ -1,8 +1,3 @@
-const mockCheckWhatsAppConnection = jest.fn();
-jest.mock('@/lib/whatsapp', () => ({
-  checkWhatsAppConnection: (...args: unknown[]) => mockCheckWhatsAppConnection(...args),
-}));
-
 const mockCheckCalendarConnection = jest.fn();
 jest.mock('@/lib/calendar', () => ({
   checkCalendarConnection: (...args: unknown[]) => mockCheckCalendarConnection(...args),
@@ -20,15 +15,13 @@ describe('getSystemStatus', () => {
     jest.clearAllMocks();
   });
 
-  it('combina i tre controlli (whatsapp, calendar, ultimo messaggio) in un unico stato', async () => {
-    mockCheckWhatsAppConnection.mockResolvedValue(true);
+  it('combina i due controlli (calendar, ultimo messaggio) in un unico stato', async () => {
     mockCheckCalendarConnection.mockResolvedValue(false);
     mockGetLastProcessedMessageAt.mockResolvedValue('2026-07-27T10:00:00.000Z');
 
     const result = await getSystemStatus();
 
     expect(result).toEqual({
-      whatsappConnected: true,
       calendarConnected: false,
       lastMessageAt: '2026-07-27T10:00:00.000Z',
     });
@@ -37,16 +30,15 @@ describe('getSystemStatus', () => {
   it('un controllo di connessione che non risponde in tempo diventa false, non blocca la pagina', async () => {
     jest.useFakeTimers();
     try {
-      mockCheckWhatsAppConnection.mockReturnValue(new Promise(() => {})); // non si risolve mai
-      mockCheckCalendarConnection.mockResolvedValue(true);
+      mockCheckCalendarConnection.mockReturnValue(new Promise(() => {})); // non si risolve mai
       mockGetLastProcessedMessageAt.mockResolvedValue(null);
 
       const resultPromise = getSystemStatus();
       await jest.advanceTimersByTimeAsync(5000);
       const result = await resultPromise;
 
-      expect(result.whatsappConnected).toBe(false);
-      expect(result.calendarConnected).toBe(true);
+      expect(result.calendarConnected).toBe(false);
+      expect(result.lastMessageAt).toBeNull();
     } finally {
       jest.useRealTimers();
     }

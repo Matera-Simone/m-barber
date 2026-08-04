@@ -105,8 +105,26 @@ const PHONE_MAX_DIGITS = 15;
 // 456 7890" in chat web deve finire con la stessa chiave di chi scrive
 // da WhatsApp con lo stesso numero, altrimenti storico e prenotazioni
 // non si allineerebbero tra i due canali.
+//
+// Bug reale confermato in produzione (non solo teorico): lo stesso numero
+// di telefono esisteva come due righe diverse in clients, una con
+// prefisso 39 (arrivata da WhatsApp) e una senza (scritta a mano su un
+// altro canale senza il prefisso) — il solo strip delle cifre non bastava
+// a farle coincidere. '00' iniziale (prefisso internazionale alternativo
+// a '+') viene tolto; un numero italiano "nudo" (9-10 cifre, senza
+// prefisso paese) viene ricondotto al prefisso 39 — la stessa identica
+// lunghezza di un numero mobile italiano gia' con prefisso sarebbe 12
+// cifre, quindi non c'e' ambiguita' tra "gia' con prefisso" e "da
+// prefissare".
 export function normalizePhone(raw: string): string {
-  return raw.replace(/\D/g, '');
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length >= 9 && digits.length <= 10) {
+    digits = `39${digits}`;
+  }
+  return digits;
 }
 
 // Validazione minima indispensabile (non un parsing E.164 completo):
@@ -118,6 +136,17 @@ export const webchatPhoneSchema = z
   .refine((digits) => digits.length >= PHONE_MIN_DIGITS && digits.length <= PHONE_MAX_DIGITS, {
     message: 'Numero di telefono non valido',
   });
+
+// Stesso schema per registrazione e login: entrambe le password reali
+// arrivano comunque dalla registrazione (min 8 caratteri), un vincolo di
+// lunghezza in piu' sul login non avrebbe nulla da rifiutare che non sia
+// gia' impossibile a monte — un solo schema, non due quasi identici.
+export const clientAuthFormSchema = z.object({
+  phone: webchatPhoneSchema,
+  password: z.string().min(8, 'La password deve avere almeno 8 caratteri'),
+});
+
+export type ClientAuthFormValues = z.infer<typeof clientAuthFormSchema>;
 
 export const webchatMessageSchema = z.object({
   phone: webchatPhoneSchema,

@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSession';
 
 // Whitelist di percorsi raggiungibili senza login (principio 3 di
 // CLAUDE.md: whitelist, non blacklist): tutto il resto della dashboard
@@ -26,7 +27,39 @@ function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
+// Area cliente (/account): autenticazione minimale distinta (lib/clientSession.ts,
+// cookie client_session), non Supabase Auth — deliberatamente non
+// riusa/tocca nulla della sessione admin sotto. Un cliente loggato non
+// deve mai poter soddisfare il controllo admin, e viceversa: i due rami
+// restano completamente separati, cookie diversi, nessun controllo in
+// comune.
+const CLIENT_AREA_PREFIX = '/account';
+const CLIENT_PUBLIC_PATHS = ['/account/login', '/account/registrati'];
+
+function isClientAreaPath(pathname: string): boolean {
+  return pathname === CLIENT_AREA_PREFIX || pathname.startsWith(`${CLIENT_AREA_PREFIX}/`);
+}
+
+function isClientPublicPath(pathname: string): boolean {
+  return CLIENT_PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (isClientAreaPath(pathname)) {
+    const token = request.cookies.get(CLIENT_SESSION_COOKIE)?.value;
+    const session = token ? await verifyClientSessionToken(token) : null;
+
+    if (!session && !isClientPublicPath(pathname)) {
+      return NextResponse.redirect(new URL('/account/login', request.url));
+    }
+    if (session && isClientPublicPath(pathname)) {
+      return NextResponse.redirect(new URL('/account', request.url));
+    }
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

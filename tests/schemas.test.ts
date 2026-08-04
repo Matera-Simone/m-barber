@@ -1,4 +1,39 @@
-import { assistantSettingsFormSchema, availabilityFormSchema, serviceFormSchema } from '@/lib/schemas';
+import {
+  assistantSettingsFormSchema,
+  availabilityFormSchema,
+  normalizePhone,
+  serviceFormSchema,
+} from '@/lib/schemas';
+
+describe('normalizePhone', () => {
+  it('bug reale riprodotto: lo stesso numero scritto con o senza prefisso 39 normalizza alla stessa chiave', () => {
+    // Duplicato reale trovato in produzione in clients: "393664571614" e
+    // "3664571614" erano due righe diverse per la stessa persona.
+    expect(normalizePhone('393664571614')).toBe(normalizePhone('3664571614'));
+  });
+
+  it('un numero italiano senza prefisso viene ricondotto al prefisso 39', () => {
+    expect(normalizePhone('3664571614')).toBe('393664571614');
+  });
+
+  it('un numero gia con il prefisso 39 resta invariato', () => {
+    expect(normalizePhone('393664571614')).toBe('393664571614');
+  });
+
+  it('il prefisso internazionale 00 viene tolto prima di valutare la lunghezza', () => {
+    expect(normalizePhone('0039 366 4571614')).toBe('393664571614');
+  });
+
+  it('toglie spazi e il +, non solo le cifre gia consecutive', () => {
+    expect(normalizePhone('+39 366 457 1614')).toBe('393664571614');
+  });
+
+  it('un numero di un altro paese (lunghezza fuori dal range 9-10) non viene toccato', () => {
+    // +44 numero UK di esempio, 13 cifre dopo lo strip: fuori dal range
+    // che identifica un mobile italiano "nudo", resta cosi' com'e'.
+    expect(normalizePhone('+44 7911 123456')).toBe('447911123456');
+  });
+});
 
 describe('availabilityFormSchema', () => {
   const validInput = {

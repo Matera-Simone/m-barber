@@ -14,10 +14,12 @@ import { getSupabaseBrowserClient } from '@/lib/supabaseBrowser';
 // ogni aggiornamento dai dati stessi, nessuno stato "visto" separato da
 // gestire — la scelta piu' semplice tra quelle lasciate a discrezione.
 const RECENT_WINDOW_MS = 12 * 60 * 60_000;
-// Deve combaciare con la durata dell'animazione 'row-enter' in
+// Deve combaciare con la durata delle animazioni 'row-enter'/'row-exit' in
 // tailwind.config.ts: e' il tempo per cui una riga resta marcata "in
-// ingresso" prima di tornare a uno stato normale.
+// ingresso"/"in uscita" prima che lo stato reale (aggiunta o rimossa)
+// venga applicato.
 const ENTER_ANIMATION_MS = 1_800;
+const EXIT_ANIMATION_MS = 1_800;
 
 function mostRecentTouch(item: RecentAppointmentItem): number {
   return Math.max(new Date(item.createdAt).getTime(), new Date(item.updatedAt).getTime());
@@ -71,6 +73,7 @@ export default function RecentAppointments({
 }) {
   const [items, setItems] = useState(initialItems);
   const [enteringIds, setEnteringIds] = useState<Set<string>>(new Set());
+  const [exitingIds, setExitingIds] = useState<Set<string>>(new Set());
   // Ref, non stato: serve solo a confrontare gli aggiornamenti tra loro,
   // non deve ridisegnare nulla da sola.
   const seenIds = useRef(new Set(initialItems.map((item) => item.id)));
@@ -124,7 +127,27 @@ export default function RecentAppointments({
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'appointments', filter: `business_id=eq.${businessId}` },
-          () => {
+          (payload) => {
+            // Una DELETE ha gia' l'id di cosa e' stato tolto (payload.old,
+            // completo solo grazie a REPLICA IDENTITY FULL sulla tabella —
+            // di default Postgres includerebbe solo l'id): si anima
+            // l'uscita subito, il refetch autoritativo (che confermera' la
+            // rimozione, e ripeschera' eventualmente una sesta riga in
+            // classifica) arriva solo dopo che l'animazione e' visibile.
+            if (payload.eventType === 'DELETE' && payload.old && 'id' in payload.old) {
+              const removedId = payload.old.id as string;
+              setExitingIds((prev) => new Set(prev).add(removedId));
+              setTimeout(() => {
+                if (cancelled) return;
+                setExitingIds((prev) => {
+                  const next = new Set(prev);
+                  next.delete(removedId);
+                  return next;
+                });
+                refresh();
+              }, EXIT_ANIMATION_MS);
+              return;
+            }
             refresh();
           }
         )
@@ -164,7 +187,11 @@ export default function RecentAppointments({
             <li
               key={item.id}
               className={`flex items-center justify-between gap-3 rounded-lg border border-hairline px-3 py-2 text-sm ${
-                enteringIds.has(item.id) ? 'animate-row-enter' : ''
+                exitingIds.has(item.id)
+                  ? 'animate-row-exit'
+                  : enteringIds.has(item.id)
+                    ? 'animate-row-enter'
+                    : ''
               }`}
             >
               <span className="flex min-w-0 items-center gap-2">

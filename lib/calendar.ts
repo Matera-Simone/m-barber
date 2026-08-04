@@ -46,15 +46,18 @@ export function getGoogleCalendarUrl(): string {
  * del calendario configurato. Se il refresh token e' stato revocato o e'
  * scaduto, o le credenziali OAuth non sono valide, questa chiamata
  * fallisce genuinamente — non e' un controllo sulla sola presenza delle
- * env var. Usata solo per lo stato della dashboard (getSystemStatus),
- * non nel percorso caldo di una prenotazione: costruisce il proprio
- * client al volo, senza cache, non ne ha bisogno.
+ * env var. Usata solo per lo stato della dashboard (getSystemStatus).
+ *
+ * Riceve un client gia' autenticato (con la stessa cache del token OAuth
+ * usata da askReceptionist) invece di costruirne uno al volo: bug reale
+ * verificato — costruire un OAuth2Client nuovo con solo il refresh token
+ * forza googleapis a rifare per intero lo scambio OAuth ad ogni singola
+ * chiamata (~250-500ms misurati), quindi ad ogni caricamento di Home,
+ * causa concreta del ritardo notato navigando avanti e indietro tra Home
+ * e Impostazioni.
  */
-export async function checkCalendarConnection(): Promise<boolean> {
+export async function checkCalendarConnection(calendar: CalendarClient): Promise<boolean> {
   try {
-    const oauth2Client = getOAuthClient();
-    oauth2Client.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN });
-    const calendar = google.calendar({ version: 'v3', auth: oauth2Client });
     const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
     await calendar.calendars.get({ calendarId });
     return true;

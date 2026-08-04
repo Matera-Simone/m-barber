@@ -97,7 +97,7 @@ describe('checkCalendarConnection', () => {
   it('restituisce true se la lettura del calendario riesce (credenziali OAuth valide)', async () => {
     mockCalendarsGet.mockResolvedValue({ data: { id: 'primary' } });
 
-    const result = await checkCalendarConnection();
+    const result = await checkCalendarConnection(fakeCalendar);
 
     expect(result).toBe(true);
   });
@@ -105,7 +105,7 @@ describe('checkCalendarConnection', () => {
   it('bug che deve restare corretto: restituisce false se il refresh token e revocato o scaduto, non solo se manca la env var', async () => {
     mockCalendarsGet.mockRejectedValue(new Error('invalid_grant'));
 
-    const result = await checkCalendarConnection();
+    const result = await checkCalendarConnection(fakeCalendar);
 
     expect(result).toBe(false);
   });

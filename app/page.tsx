@@ -4,8 +4,9 @@ import {
   listConfirmedAppointments,
   listRecentAppointments,
 } from '@/lib/appointments';
-import { getBusiness } from '@/lib/businesses';
-import { getGoogleCalendarUrl } from '@/lib/calendar';
+import { getBusiness, updateGoogleTokenCache } from '@/lib/businesses';
+import { buildCalendarClient, getGoogleCalendarUrl } from '@/lib/calendar';
+import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { getSystemStatus } from '@/lib/systemStatus';
 import BusinessLoadError from './components/BusinessLoadError';
 import DashboardNav from './components/DashboardNav';
@@ -28,10 +29,28 @@ export default async function Home() {
     return <BusinessLoadError />;
   }
 
+  // Stessa cache del token OAuth di askReceptionist (lib/ai.ts): senza
+  // questa, il controllo "Google Calendar collegato" di getSystemStatus
+  // rifarebbe per intero lo scambio OAuth ad ogni caricamento di Home
+  // (~250-500ms misurati), causa concreta del ritardo notato navigando
+  // avanti e indietro tra Home e Impostazioni.
+  const authResult = await getAuthenticatedGoogleClient({
+    accessToken: business.googleAccessToken,
+    expiresAt: business.googleAccessTokenExpiresAt,
+  });
+  const calendarClient = buildCalendarClient(authResult.client);
+  if (authResult.refreshedToken) {
+    await updateGoogleTokenCache(
+      business.id,
+      authResult.refreshedToken.accessToken,
+      authResult.refreshedToken.expiresAt
+    );
+  }
+
   const [appointments, recentAppointments, status] = await Promise.all([
     listConfirmedAppointments(business.id),
     listRecentAppointments(business.id, RECENT_APPOINTMENTS_LIMIT),
-    getSystemStatus(),
+    getSystemStatus(calendarClient),
   ]);
 
   // La dashboard non deve duplicare l'agenda che Google Calendar mostra

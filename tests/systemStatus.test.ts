@@ -19,7 +19,7 @@ describe('getSystemStatus', () => {
     mockCheckCalendarConnection.mockResolvedValue(false);
     mockGetLastProcessedMessageAt.mockResolvedValue('2026-07-27T10:00:00.000Z');
 
-    const result = await getSystemStatus();
+    const result = await getSystemStatus({} as Parameters<typeof getSystemStatus>[0]);
 
     expect(result).toEqual({
       calendarConnected: false,
@@ -33,7 +33,7 @@ describe('getSystemStatus', () => {
       mockCheckCalendarConnection.mockReturnValue(new Promise(() => {})); // non si risolve mai
       mockGetLastProcessedMessageAt.mockResolvedValue(null);
 
-      const resultPromise = getSystemStatus();
+      const resultPromise = getSystemStatus({} as Parameters<typeof getSystemStatus>[0]);
       await jest.advanceTimersByTimeAsync(5000);
       const result = await resultPromise;
 

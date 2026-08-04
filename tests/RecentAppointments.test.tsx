@@ -28,7 +28,8 @@ function item(overrides: Partial<RecentAppointmentItem>): RecentAppointmentItem 
 // il mock cattura il callback passato a .on() cosi' il test puo' invocarlo
 // a mano per simulare un evento Realtime in arrivo, invece di aprire un
 // vero websocket.
-let capturedCallback: (() => void) | null = null;
+type RealtimePayload = { eventType: string; old?: { id: string } };
+let capturedCallback: ((payload: RealtimePayload) => void) | null = null;
 const mockRemoveChannel = jest.fn();
 // .subscribe() nel vero realtime-js restituisce il canale stesso (per
 // concatenare chiamate): il mock deve restituire qualcosa di verita', o
@@ -148,7 +149,7 @@ describe('RecentAppointments', () => {
     };
 
     await act(async () => {
-      capturedCallback?.();
+      capturedCallback?.({ eventType: 'INSERT' });
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -169,11 +170,37 @@ describe('RecentAppointments', () => {
     queryResult = { data: null, error: { message: 'connessione persa' } };
 
     await act(async () => {
-      capturedCallback?.();
+      capturedCallback?.({ eventType: 'UPDATE' });
       await Promise.resolve();
     });
 
     expect(screen.getByText('Maria Rossi')).toBeInTheDocument();
+  });
+
+  it('quando arriva una DELETE, anima l-uscita della riga prima di rimuoverla davvero', async () => {
+    await renderAndFlush({ initialItems: [item({ id: 'appt-1' })], businessId: BUSINESS_ID });
+
+    queryResult = { data: [], error: null };
+
+    await act(async () => {
+      capturedCallback?.({ eventType: 'DELETE', old: { id: 'appt-1' } });
+    });
+
+    // Subito dopo l'evento la riga e' ancora nel DOM, marcata "in uscita":
+    // il refetch autoritativo non e' ancora scattato.
+    expect(screen.getByText('Maria Rossi').closest('li')).toHaveClass('animate-row-exit');
+    expect(mockLimit).not.toHaveBeenCalled();
+
+    // Timer reale, non finto: questo file non usa jest.useFakeTimers()
+    // altrove (subscribe() e' async e si intreccia con microtask/act in un
+    // modo gia' delicato), niente motivo di introdurli solo per questo
+    // test — costa 1.8s in piu' sulla suite, non un problema di affidabilita'.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_800));
+    });
+
+    expect(mockLimit).toHaveBeenCalledWith(5);
+    expect(screen.queryByText('Maria Rossi')).not.toBeInTheDocument();
   });
 
   it('si disiscrive dal canale quando il componente viene smontato', async () => {

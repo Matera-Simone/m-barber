@@ -12,7 +12,12 @@ jest.mock('@/lib/supabase', () => {
   };
 });
 
-import { getBusiness, updateAssistantSettings, updateAvailability } from '@/lib/businesses';
+import {
+  getBusiness,
+  updateAssistantSettings,
+  updateAvailability,
+  updateGoogleTokenCache,
+} from '@/lib/businesses';
 
 const { mockFrom, mockMaybeSingle, mockUpdate, mockUpdateEq } =
   jest.requireMock('@/lib/supabase').__mocks;
@@ -36,6 +41,8 @@ describe('getBusiness', () => {
         slot_granularity_minutes: 30,
         owner_phone_number: '+390000000000',
         min_notice_hours: 5,
+        google_access_token: 'token-in-cache',
+        google_access_token_expires_at: '2026-07-30T16:00:00.000Z',
       },
       error: null,
     });
@@ -55,7 +62,35 @@ describe('getBusiness', () => {
       slotGranularityMinutes: 30,
       ownerPhoneNumber: '+390000000000',
       minNoticeHours: 5,
+      googleAccessToken: 'token-in-cache',
+      googleAccessTokenExpiresAt: '2026-07-30T16:00:00.000Z',
     });
+  });
+
+  it('restituisce googleAccessToken/googleAccessTokenExpiresAt null se non c-e ancora nessun token in cache', async () => {
+    mockMaybeSingle.mockResolvedValue({
+      data: {
+        id: 'biz-1',
+        name: 'Barbiere di prova',
+        opens_at: '09:00:00',
+        closes_at: '19:00:00',
+        break_start: null,
+        break_end: null,
+        closed_weekdays: [],
+        timezone: 'Europe/Rome',
+        slot_granularity_minutes: 30,
+        owner_phone_number: null,
+        min_notice_hours: 5,
+        google_access_token: null,
+        google_access_token_expires_at: null,
+      },
+      error: null,
+    });
+
+    const result = await getBusiness();
+
+    expect(result?.googleAccessToken).toBeNull();
+    expect(result?.googleAccessTokenExpiresAt).toBeNull();
   });
 
   it('restituisce breakStart/breakEnd null per un orario continuo (nessuna pausa)', async () => {
@@ -196,5 +231,31 @@ describe('updateAssistantSettings', () => {
     });
 
     expect(ok).toBe(false);
+  });
+});
+
+describe('updateGoogleTokenCache', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('scrive access token e scadenza in snake_case per la riga corretta', async () => {
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    await updateGoogleTokenCache('biz-1', 'nuovo-token', '2026-07-30T16:00:00.000Z');
+
+    expect(mockUpdate).toHaveBeenCalledWith({
+      google_access_token: 'nuovo-token',
+      google_access_token_expires_at: '2026-07-30T16:00:00.000Z',
+    });
+    expect(mockUpdateEq).toHaveBeenCalledWith('id', 'biz-1');
+  });
+
+  it('non esplode se la scrittura fallisce, solo la logga', async () => {
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    await expect(
+      updateGoogleTokenCache('biz-1', 'nuovo-token', '2026-07-30T16:00:00.000Z')
+    ).resolves.toBeUndefined();
   });
 });

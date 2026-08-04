@@ -17,6 +17,14 @@ export interface BusinessRecord {
   slotGranularityMinutes: number;
   ownerPhoneNumber: string | null;
   minNoticeHours: number;
+  // Stessa cache del token OAuth usata da askReceptionist (lib/ai.ts,
+  // lib/googleAuth.ts): letta qui per lo stesso motivo — il controllo
+  // "Google Calendar collegato" della dashboard (lib/systemStatus.ts)
+  // altrimenti rifarebbe per intero lo scambio OAuth ad ogni caricamento
+  // di Home, causa concreta di qualche secondo di ritardo verificata
+  // navigando avanti e indietro tra le due pagine della dashboard.
+  googleAccessToken: string | null;
+  googleAccessTokenExpiresAt: string | null;
 }
 
 // Ancora single-tenant (vedi lib/ai.ts): la dashboard, come il motore,
@@ -25,7 +33,7 @@ export async function getBusiness(): Promise<BusinessRecord | null> {
   const { data, error } = await supabase
     .from(BUSINESSES_TABLE)
     .select(
-      'id, name, opens_at, closes_at, break_start, break_end, closed_weekdays, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours'
+      'id, name, opens_at, closes_at, break_start, break_end, closed_weekdays, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours, google_access_token, google_access_token_expires_at'
     )
     .limit(1)
     .maybeSingle();
@@ -49,7 +57,29 @@ export async function getBusiness(): Promise<BusinessRecord | null> {
     slotGranularityMinutes: data.slot_granularity_minutes,
     ownerPhoneNumber: data.owner_phone_number ?? null,
     minNoticeHours: data.min_notice_hours,
+    googleAccessToken: data.google_access_token ?? null,
+    googleAccessTokenExpiresAt: data.google_access_token_expires_at ?? null,
   };
+}
+
+// Stesso schema di persistenza di askReceptionist (lib/ai.ts) per il
+// refresh del token OAuth Google, riusato qui per lo stesso motivo:
+// nessuna chiamata in piu' a Supabase, il chiamante lo invoca solo quando
+// getAuthenticatedGoogleClient segnala un vero refresh (refreshedToken
+// presente), non ad ogni caricamento della pagina.
+export async function updateGoogleTokenCache(
+  id: string,
+  accessToken: string,
+  expiresAt: string
+): Promise<void> {
+  const { error } = await supabase
+    .from(BUSINESSES_TABLE)
+    .update({ google_access_token: accessToken, google_access_token_expires_at: expiresAt })
+    .eq('id', id);
+
+  if (error) {
+    console.error('Errore nel salvare la cache del token OAuth Google su Supabase:', error);
+  }
 }
 
 // Aggiorna solo le colonne di "Quando sono disponibile": un salvataggio

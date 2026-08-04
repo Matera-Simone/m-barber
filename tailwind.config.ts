@@ -46,10 +46,41 @@ const config: Config = {
             backgroundColor: 'rgba(184, 114, 46, 0)',
           },
         },
+        // Speculare a 'row-enter': una riga cancellata scivola via verso
+        // destra mentre sfuma, invece di scomparire di scatto.
+        'row-exit': {
+          '0%': {
+            opacity: '1',
+            transform: 'translateX(0)',
+            backgroundColor: 'rgba(184, 114, 46, 0)',
+          },
+          '40%': {
+            opacity: '1',
+            transform: 'translateX(0)',
+            backgroundColor: 'rgba(184, 114, 46, 0.18)',
+          },
+          '100%': {
+            opacity: '0',
+            transform: 'translateX(24px)',
+            backgroundColor: 'rgba(184, 114, 46, 0.18)',
+          },
+        },
+        // Card di conferma prenotazione nella chat web: stesso pattern di
+        // 'row-enter' (bagliore che resta e poi si dissolve), ma verde
+        // (moss, non rust) e senza lo scivolamento orizzontale — qui la
+        // card appare in un flusso verticale di messaggi, non entra di
+        // lato in una lista.
+        'confirm-glow': {
+          '0%': { opacity: '0', backgroundColor: 'rgba(46, 111, 100, 0.18)' },
+          '60%': { opacity: '1', backgroundColor: 'rgba(46, 111, 100, 0.18)' },
+          '100%': { opacity: '1', backgroundColor: 'rgba(46, 111, 100, 0)' },
+        },
       },
       animation: {
         'pulse-dot': 'pulse-dot 2.5s ease-in-out infinite',
         'row-enter': 'row-enter 1.8s ease-out',
+        'row-exit': 'row-exit 1.8s ease-in',
+        'confirm-glow': 'confirm-glow 1.8s ease-out',
       },
     },
   },

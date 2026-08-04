@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: 'duplicate' });
     }
 
-    const reply = await askReceptionist(message);
+    const { reply } = await askReceptionist(message);
     await sendWhatsAppMessage(message.from, reply);
 
     return NextResponse.json({ status: 'ok' });

@@ -23,8 +23,9 @@ if (!phone || messages.length === 0) {
 async function main() {
   for (const text of messages) {
     console.log(`\n> [${phone}] ${text}`);
-    const reply = await askReceptionist({ from: phone, text });
+    const { reply, awaitingConfirmation, bookingConfirmed } = await askReceptionist({ from: phone, text });
     console.log(`< ${reply}`);
+    console.log(`  (awaitingConfirmation: ${awaitingConfirmation}, bookingConfirmed: ${JSON.stringify(bookingConfirmed)})`);
   }
 }
 

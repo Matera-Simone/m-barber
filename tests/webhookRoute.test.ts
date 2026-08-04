@@ -63,7 +63,11 @@ describe('POST /api/whatsapp/webhook', () => {
       id: 'wamid.nuovo',
     });
     mockClaimMessage.mockResolvedValue('new');
-    mockAskReceptionist.mockResolvedValue('Ciao! Come posso aiutarti?');
+    mockAskReceptionist.mockResolvedValue({
+      reply: 'Ciao! Come posso aiutarti?',
+      awaitingConfirmation: false,
+      bookingConfirmed: null,
+    });
 
     const res = await POST(makeRequest({}));
 
@@ -83,7 +87,11 @@ describe('POST /api/whatsapp/webhook', () => {
       id: 'wamid.errore-dedup',
     });
     mockClaimMessage.mockResolvedValue('error');
-    mockAskReceptionist.mockResolvedValue('Ciao!');
+    mockAskReceptionist.mockResolvedValue({
+      reply: 'Ciao!',
+      awaitingConfirmation: false,
+      bookingConfirmed: null,
+    });
 
     const res = await POST(makeRequest({}));
 

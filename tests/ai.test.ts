@@ -455,7 +455,7 @@ describe('askReceptionist', () => {
   it('non inventa una risposta se la configurazione del salone non e raggiungibile', async () => {
     mockBusinessMaybeSingle.mockResolvedValue({ data: null, error: { message: 'giu' } });
 
-    const reply = await askReceptionist({ from: '392222222222', text: 'Ciao' });
+    const { reply } = await askReceptionist({ from: '392222222222', text: 'Ciao' });
 
     expect(mockChatsCreate).not.toHaveBeenCalled();
     expect(reply).toMatch(/non riesco/i);
@@ -470,7 +470,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Giovedi alle 14 e libero, ti va bene?'));
 
-    const reply = await askReceptionist({ from: '393333333333', text: 'Sei libero alle 14?' });
+    const { reply } = await askReceptionist({ from: '393333333333', text: 'Sei libero alle 14?' });
 
     expect(mockCheckAvailability).toHaveBeenCalledWith('fake-calendar-client', start, expectedEnd(start, 30));
     expect(reply).toBe('Giovedi alle 14 e libero, ti va bene?');
@@ -518,7 +518,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Giovedi e completamente pieno, ti va un altro giorno?'));
 
-      const reply = await askReceptionist({ from: '396100000001', text: 'Sei libero giovedi?' });
+      const { reply } = await askReceptionist({ from: '396100000001', text: 'Sei libero giovedi?' });
 
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
         message: [
@@ -640,7 +640,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Non facciamo massaggi, mi dispiace.'));
 
-    const reply = await askReceptionist({ from: '395555555555', text: 'Un massaggio?' });
+    const { reply } = await askReceptionist({ from: '395555555555', text: 'Un massaggio?' });
 
     expect(mockCheckAvailability).not.toHaveBeenCalled();
     expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
@@ -671,7 +671,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Non facciamo massaggi, mi dispiace.'));
 
-    const reply = await askReceptionist({ from: '395555555556', text: 'Prenotami un massaggio' });
+    const { reply } = await askReceptionist({ from: '395555555556', text: 'Prenotami un massaggio' });
 
     expect(mockBookAppointment).not.toHaveBeenCalled();
     expect(reply).toBe('Non facciamo massaggi, mi dispiace.');
@@ -812,7 +812,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Prenotato! Ti aspetto giovedi alle 14.'));
 
-    const reply = await askReceptionist({ from: '399999999999', text: 'Si, confermo' });
+    const { reply } = await askReceptionist({ from: '399999999999', text: 'Si, confermo' });
 
     expect(mockBookAppointment).toHaveBeenCalledWith('fake-calendar-client', 
       start,
@@ -891,7 +891,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Prenotato!'));
 
-    const reply = await askReceptionist({ from: '390000000098', text: 'Si, confermo' });
+    const { reply } = await askReceptionist({ from: '390000000098', text: 'Si, confermo' });
 
     // Il cliente non deve accorgersi di nulla: la scrittura sul calendario
     // e' andata a buon fine, quindi la risposta resta positiva.
@@ -981,7 +981,7 @@ describe('askReceptionist', () => {
         .mockResolvedValueOnce(fakeResponse('Prenotato!'));
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
-      const reply = await askReceptionist({ from: '390000000301', text: 'Si, confermo' });
+      const { reply } = await askReceptionist({ from: '390000000301', text: 'Si, confermo' });
 
       expect(reply).toBe('Prenotato!');
       expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
@@ -1037,7 +1037,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Alle 16 sono libera, ti va bene?'));
 
-    const reply = await askReceptionist({
+    const { reply } = await askReceptionist({
       from: '390000000001',
       text: 'Sei libero alle 14 o alle 16 giovedi?',
     });
@@ -1064,7 +1064,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Ti andrebbe bene giovedi alle 14?'));
 
-    const reply = await askReceptionist({
+    const { reply } = await askReceptionist({
       from: '390000000002',
       text: 'Prenotami giovedi alle 14, confermo subito',
     });
@@ -1114,7 +1114,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Alle 16 sarei libera, ti andrebbe bene?'));
 
-    const reply = await askReceptionist({ from: '390000000098', text: 'Si, confermo' });
+    const { reply } = await askReceptionist({ from: '390000000098', text: 'Si, confermo' });
 
     expect(mockBookAppointment).not.toHaveBeenCalled();
     expect(reply).toBe('Alle 16 sarei libera, ti andrebbe bene?');
@@ -1131,7 +1131,7 @@ describe('askReceptionist', () => {
       ])
     );
 
-    const reply = await askReceptionist({ from: '390000000003', text: 'Sei libero?' });
+    const { reply } = await askReceptionist({ from: '390000000003', text: 'Sei libero?' });
 
     // 1 chiamata iniziale + al massimo 5 giri di ciclo, mai un ciclo infinito.
     expect(mockSendMessage).toHaveBeenCalledTimes(6);
@@ -1159,7 +1159,7 @@ describe('askReceptionist', () => {
       )
       .mockResolvedValueOnce(fakeResponse('Fatto, ci vediamo presto!'));
 
-    const reply = await askReceptionist({ from: '390000000004', text: 'Si, confermo' });
+    const { reply } = await askReceptionist({ from: '390000000004', text: 'Si, confermo' });
 
     expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
       message: [
@@ -1186,7 +1186,7 @@ describe('askReceptionist', () => {
     });
     mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
 
-    const reply = await askReceptionist({ from: '390000000005', text: 'Ciao' });
+    const { reply } = await askReceptionist({ from: '390000000005', text: 'Ciao' });
 
     expect(mockChatsCreate).toHaveBeenCalledWith(expect.objectContaining({ history: [] }));
     expect(reply).toBe('Ciao!');
@@ -1196,7 +1196,7 @@ describe('askReceptionist', () => {
     mockUpsert.mockResolvedValue({ error: { message: 'connessione persa' } });
     mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
 
-    const reply = await askReceptionist({ from: '390000000006', text: 'Ciao' });
+    const { reply } = await askReceptionist({ from: '390000000006', text: 'Ciao' });
 
     expect(reply).toBe('Ciao!');
   });
@@ -1216,7 +1216,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Prenotato!'));
 
-      const reply = await askReceptionist({ from: '390000000301', text: 'Si, confermo' });
+      const { reply } = await askReceptionist({ from: '390000000301', text: 'Si, confermo' });
 
       expect(mockBookAppointment).toHaveBeenCalled();
       expect(mockAppointmentsInsert).toHaveBeenCalledWith(
@@ -1234,7 +1234,7 @@ describe('askReceptionist', () => {
         ])
       );
 
-      const reply = await askReceptionist({ from: '390000000302', text: 'Si, confermo' });
+      const { reply } = await askReceptionist({ from: '390000000302', text: 'Si, confermo' });
 
       // Il testo e' fisso (deciso dal codice, principio 7), non quello che
       // il modello avrebbe composto per la seconda risposta.
@@ -1264,7 +1264,7 @@ describe('askReceptionist', () => {
         ])
       );
 
-      const firstReply = await askReceptionist({ from: '390000000308', text: 'Si' });
+      const { reply: firstReply } = await askReceptionist({ from: '390000000308', text: 'Si' });
 
       expect(mockBookAppointment).not.toHaveBeenCalled();
       expect(firstReply).toBe('Prima di confermare la prenotazione, mi dici il tuo nome e cognome?');
@@ -1302,7 +1302,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Prenotato! Ti aspetto giovedi alle 12.'));
 
-      const secondReply = await askReceptionist({ from: '390000000308', text: 'Simone Matera' });
+      const { reply: secondReply } = await askReceptionist({ from: '390000000308', text: 'Simone Matera' });
 
       expect(mockClientsUpsert).toHaveBeenCalledWith(
         expect.objectContaining({ phone_number: '390000000308', name: 'Simone Matera' })
@@ -1353,7 +1353,7 @@ describe('askReceptionist', () => {
           ])
         )
         .mockResolvedValueOnce(fakeResponse('Prenotato!'));
-      const reply = await askReceptionist({ from: '390000000303', text: 'Si, confermo' });
+      const { reply } = await askReceptionist({ from: '390000000303', text: 'Si, confermo' });
 
       expect(mockBookAppointment).toHaveBeenCalled();
       expect(mockAppointmentsInsert).toHaveBeenCalledWith(
@@ -1666,7 +1666,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Ti andrebbe bene domani alle 15?'));
 
-      const reply = await askReceptionist({
+      const { reply } = await askReceptionist({
         from: '390000000010',
         text: 'Sei libero domani alle 15 per un taglio?',
       });
@@ -1747,14 +1747,22 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Prenotato!'));
 
-      await askReceptionist({ from: '390000000013', text: 'Va bene, confermo' });
+      const result = await askReceptionist({ from: '390000000013', text: 'Va bene, confermo' });
 
-      expect(mockBookAppointment).toHaveBeenCalledWith('fake-calendar-client', 
+      expect(mockBookAppointment).toHaveBeenCalledWith('fake-calendar-client',
         start,
         expectedEnd(start, 30),
         'Taglio - Mario',
         'Cliente: +390000000013 · Prenotato via WhatsApp'
       );
+      // Ricevuta visiva per la chat web (card di conferma): valorizzata
+      // solo dopo una scrittura reale riuscita, mai dedotta dal testo.
+      expect(result.bookingConfirmed).toEqual({
+        service: 'Taglio',
+        dateTime: expect.any(String),
+        action: 'created',
+      });
+      expect(result.awaitingConfirmation).toBe(false);
     });
 
     it('check_availability libero imposta una proposta in sospeso, persistita su Supabase', async () => {
@@ -1765,13 +1773,17 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Libero, ti va bene?'));
 
-      await askReceptionist({ from: '390000000014', text: 'Sei libero alle 14?' });
+      const result = await askReceptionist({ from: '390000000014', text: 'Sei libero alle 14?' });
 
       expect(mockUpsert).toHaveBeenCalledWith(
         expect.objectContaining({
           pending_proposal: expect.objectContaining({ service: 'Taglio', start }),
         })
       );
+      // Stesso valore appena persistito su Supabase (pending_proposal non
+      // null), non ricalcolato: awaitingConfirmation e' true di conseguenza.
+      expect(result.awaitingConfirmation).toBe(true);
+      expect(result.bookingConfirmed).toBeNull();
     });
 
     it('check_availability occupato azzera la proposta in sospeso', async () => {
@@ -1885,7 +1897,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Non risulta nessun appuntamento a tuo nome.'));
 
-      const reply = await askReceptionist({
+      const { reply } = await askReceptionist({
         from: '391100000001',
         text: 'Vorrei spostare il mio appuntamento',
       });
@@ -2019,7 +2031,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Controllo la disponibilita.'));
 
-      const firstReply = await askReceptionist({
+      const { reply: firstReply } = await askReceptionist({
         from: '391100000030',
         text: 'Vorrei spostare il mio appuntamento a lunedi alle 16',
       });
@@ -2039,7 +2051,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Spostato!'));
 
-      const secondReply = await askReceptionist({ from: '391100000030', text: 'Si, confermo' });
+      const { reply: secondReply } = await askReceptionist({ from: '391100000030', text: 'Si, confermo' });
 
       expect(mockRescheduleAppointment).toHaveBeenCalledWith('fake-calendar-client', 
         'evt-original-1',
@@ -2061,7 +2073,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Fatto, appuntamento spostato con successo!'));
 
-      const reply = await askReceptionist({ from: '391100000004', text: 'Alle 16 siete liberi?' });
+      const { reply } = await askReceptionist({ from: '391100000004', text: 'Alle 16 siete liberi?' });
 
       expect(mockRescheduleAppointment).not.toHaveBeenCalled();
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
@@ -2106,9 +2118,9 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Spostato!'));
 
-      await askReceptionist({ from: '391100000006', text: 'Si, va bene, confermo' });
+      const result = await askReceptionist({ from: '391100000006', text: 'Si, va bene, confermo' });
 
-      expect(mockRescheduleAppointment).toHaveBeenCalledWith('fake-calendar-client', 
+      expect(mockRescheduleAppointment).toHaveBeenCalledWith('fake-calendar-client',
         'evt-original-1',
         newStart,
         expectedEnd(newStart, 30)
@@ -2122,6 +2134,11 @@ describe('askReceptionist', () => {
       const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
       expect(ownerMessage).toContain('16:00 del 03-08-2026');
       expect(ownerMessage).not.toContain(newStart);
+      expect(result.bookingConfirmed).toEqual({
+        service: 'Taglio',
+        dateTime: expect.any(String),
+        action: 'rescheduled',
+      });
     });
 
     it('avvisa il professionista con un messaggio distinto se il calendario riesce ma l-aggiornamento di appointments fallisce', async () => {
@@ -2135,7 +2152,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Spostato!'));
 
-      const reply = await askReceptionist({ from: '391100000009', text: 'Si, va bene, confermo' });
+      const { reply } = await askReceptionist({ from: '391100000009', text: 'Si, va bene, confermo' });
 
       // Il cliente non deve accorgersi di nulla: il calendario ha gia'
       // il nuovo orario, quindi la risposta resta positiva.
@@ -2164,7 +2181,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Spostato, ci vediamo al nuovo orario!'));
 
-      const reply = await askReceptionist({ from: '391100000007', text: 'Si, va bene, confermo' });
+      const { reply } = await askReceptionist({ from: '391100000007', text: 'Si, va bene, confermo' });
 
       expect(mockRescheduleAppointment).not.toHaveBeenCalled();
       expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
@@ -2197,7 +2214,7 @@ describe('askReceptionist', () => {
         fakeResponse('', [{ name: 'reschedule_appointment', args: { new_start: newStart } }])
       );
 
-      const reply = await askReceptionist({ from: '391100000099', text: 'Si, confermo' });
+      const { reply } = await askReceptionist({ from: '391100000099', text: 'Si, confermo' });
 
       expect(mockRescheduleAppointment).not.toHaveBeenCalled();
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
@@ -2293,7 +2310,7 @@ describe('askReceptionist', () => {
 
       await expect(
         askReceptionist({ from: '391100000022', text: 'Si, confermo' })
-      ).resolves.toBe('Fammi ricontrollare.');
+      ).resolves.toEqual(expect.objectContaining({ reply: 'Fammi ricontrollare.' }));
 
       expect(mockRescheduleAppointment).not.toHaveBeenCalled();
       expect(mockAppointmentsUpdateEq).not.toHaveBeenCalled();
@@ -2342,7 +2359,7 @@ describe('askReceptionist', () => {
         .mockResolvedValueOnce(fakeResponse('', [{ name: 'cancel_appointment', args: {} }]))
         .mockResolvedValueOnce(fakeResponse('Non risulta nessun appuntamento a tuo nome.'));
 
-      const reply = await askReceptionist({
+      const { reply } = await askReceptionist({
         from: '391200000001',
         text: 'Vorrei cancellare il mio appuntamento',
       });
@@ -2447,7 +2464,7 @@ describe('askReceptionist', () => {
         .mockResolvedValueOnce(fakeResponse('', [{ name: 'cancel_appointment', args: {} }]))
         .mockResolvedValueOnce(fakeResponse('Cancellato!'));
 
-      const reply = await askReceptionist({ from: '391200000030', text: 'Si, confermo' });
+      const { reply } = await askReceptionist({ from: '391200000030', text: 'Si, confermo' });
 
       expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-original-1');
       expect(reply).toBe('Cancellato!');
@@ -2465,7 +2482,7 @@ describe('askReceptionist', () => {
         .mockResolvedValueOnce(fakeResponse('', [{ name: 'cancel_appointment', args: {} }]))
         .mockResolvedValueOnce(fakeResponse('Fatto, cancellato!'));
 
-      const reply = await askReceptionist({
+      const { reply } = await askReceptionist({
         from: '391200000004',
         text: 'Posso davvero cancellarlo?',
       });
@@ -2512,7 +2529,7 @@ describe('askReceptionist', () => {
         .mockResolvedValueOnce(fakeResponse('', [{ name: 'cancel_appointment', args: {} }]))
         .mockResolvedValueOnce(fakeResponse('Cancellato!'));
 
-      await askReceptionist({ from: '391200000006', text: 'Si, confermo, cancella pure' });
+      const result = await askReceptionist({ from: '391200000006', text: 'Si, confermo, cancella pure' });
 
       expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-original-1');
       expect(mockAppointmentsUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
@@ -2524,6 +2541,11 @@ describe('askReceptionist', () => {
       const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
       expect(ownerMessage).toContain(formatOwnerDateTime(appt.start_time, 'Europe/Rome'));
       expect(ownerMessage).not.toContain(appt.start_time);
+      expect(result.bookingConfirmed).toEqual({
+        service: appt.service_name,
+        dateTime: expect.any(String),
+        action: 'cancelled',
+      });
     });
 
     it('avvisa il professionista con un messaggio distinto se il calendario riesce ma l-aggiornamento di appointments fallisce', async () => {
@@ -2538,7 +2560,7 @@ describe('askReceptionist', () => {
         .mockResolvedValueOnce(fakeResponse('', [{ name: 'cancel_appointment', args: {} }]))
         .mockResolvedValueOnce(fakeResponse('Cancellato!'));
 
-      const reply = await askReceptionist({ from: '391200000009', text: 'Si, confermo, cancella pure' });
+      const { reply } = await askReceptionist({ from: '391200000009', text: 'Si, confermo, cancella pure' });
 
       // Il cliente non deve accorgersi di nulla: il calendario ha gia'
       // rimosso l'evento, quindi la risposta resta positiva.
@@ -2562,7 +2584,7 @@ describe('askReceptionist', () => {
         .mockResolvedValueOnce(fakeResponse('', [{ name: 'cancel_appointment', args: {} }]))
         .mockResolvedValueOnce(fakeResponse('Cancellato, a presto!'));
 
-      const reply = await askReceptionist({
+      const { reply } = await askReceptionist({
         from: '391200000007',
         text: 'Si, confermo, cancella pure',
       });
@@ -2596,7 +2618,7 @@ describe('askReceptionist', () => {
       });
       mockSendMessage.mockResolvedValueOnce(fakeResponse('', [{ name: 'cancel_appointment', args: {} }]));
 
-      const reply = await askReceptionist({
+      const { reply } = await askReceptionist({
         from: '391200000099',
         text: 'Si, confermo, cancella pure',
       });
@@ -2680,7 +2702,7 @@ describe('askReceptionist', () => {
 
       await expect(
         askReceptionist({ from: '391200000022', text: 'Si, confermo, cancella pure' })
-      ).resolves.toBe('Fammi ricontrollare.');
+      ).resolves.toEqual(expect.objectContaining({ reply: 'Fammi ricontrollare.' }));
 
       expect(mockCancelAppointment).not.toHaveBeenCalled();
       expect(mockAppointmentsUpdateEq).not.toHaveBeenCalled();

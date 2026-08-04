@@ -29,6 +29,8 @@ const BUSINESS: BusinessRecord = {
   slotGranularityMinutes: 30,
   ownerPhoneNumber: '+390000000000',
   minNoticeHours: 5,
+  googleAccessToken: null,
+  googleAccessTokenExpiresAt: null,
 };
 
 describe('AvailabilityForm', () => {

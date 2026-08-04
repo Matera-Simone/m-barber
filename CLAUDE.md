@@ -313,6 +313,58 @@ per la chat web). `checkWhatsAppConnection` resta intatta in
 `lib/whatsapp.ts`, semplicemente non piu' chiamata — va solo
 reintrodotta in entrambi i punti quando si riprende a usare WhatsApp.
 
+`checkCalendarConnection` (usata da `getSystemStatus` ad ogni caricamento
+della Home) costruiva un `OAuth2Client` nuovo ad ogni chiamata invece di
+riusare la cache del token gia' esistente per `askReceptionist` — causa
+concreta di ~250-500ms evitabili misurati ad ogni navigazione verso Home.
+Riceve ora un `CalendarClient` gia' autenticato, costruito una volta in
+`app/page.tsx` con la stessa cache su `businesses` (`getAuthenticatedGoogleClient`
++ `updateGoogleTokenCache` in `lib/businesses.ts`). Aggiunta anche
+un'animazione di uscita (`row-exit`, speculare a `row-enter`) al riquadro
+live della dashboard: una prenotazione cancellata scivola via invece di
+scomparire di scatto, guidata dall'evento `DELETE` di Realtime.
+
+`askReceptionist` (`lib/ai.ts`) ritorna ora `{ reply, awaitingConfirmation,
+bookingConfirmed }` invece di solo testo. `awaitingConfirmation` e' lo
+stesso valore gia' persistito (`pendingProposal !== null`), nessuna logica
+duplicata. `bookingConfirmed` segue lo stesso principio di `forcedReply`
+(principio 7): valorizzato solo dopo una scrittura reale riuscita su
+book/reschedule/cancel, mai dedotto dal testo del modello — passato
+attraverso il tipo `ToolOutcome` per reschedule/cancel, inline per book.
+La chat web (`app/chat/page.tsx`) usa questi due campi per due pillole
+rapide ("Si, confermo" / "No, altro orario", stile pillola gia' usato in
+`AvailabilityForm`) sotto l'ultimo messaggio in attesa di risposta, e per
+una card verde (Zilla Slab + JetBrains Mono, animazione `confirm-glow`)
+al posto del fumetto quando una prenotazione e' stata davvero
+creata/spostata/cancellata. Aggiunto anche un piccolo avatar sui messaggi
+assistant, riusando l'icona della PWA (nuova icona su `public/icon-192.png`/
+`icon-512.png`, generata da un SVG fornito via Playwright — nessuno
+strumento di conversione SVG→PNG disponibile sul sistema — sostituisce
+quella precedente per entrambi i manifest, `/` e `/chat`).
+
+Bug reale trovato durante la verifica dal vivo di quanto sopra, non
+ancora corretto — richiede una correzione dedicata, non una patch veloce:
+quando Gemini restituisce piu' function call parallele nella stessa
+risposta (es. `provide_client_name` + `check_availability` insieme, cosa
+che il modello fa spesso quando un cliente nuovo fornisce il nome dopo
+aver chiesto un orario), il ciclo in `askReceptionist` esegue solo
+`result.functionCalls?.[0]` — la seconda chiamata viene scartata in
+silenzio, mai eseguita davvero. Il modello, credendo di averla gia'
+chiamata, al giro successivo ne inventa l'esito in prosa (es. testo
+letterale `"response:default_api:check_availability{available:true}"`
+mostrato al cliente) invece di leggere un risultato vero — piu' serio del
+solo testo malformato: in questo scenario il calendario non viene mai
+davvero consultato, in violazione dei principi 4 e 5. Riprodotto in modo
+deterministico con `scripts/debug-chat.ts` e logging temporaneo di
+`result.functionCalls`/`result.text` ad ogni giro (poi rimosso). La
+correzione va estesa a gestire tutte le function call di ogni risposta
+(non solo la prima), eseguite in ordine, con tutte le `functionResponse`
+rimandate insieme in un solo `chat.sendMessage` — preservando che
+`clientName` sia aggiornato subito se `provide_client_name` e' tra le
+chiamate del giro, che `isFirstToolCallThisTurn` resti vero per l'intero
+primo giro (non per singola chiamata), e che `MAX_TOOL_CALLS_PER_TURN`
+continui a contare chiamate singole, non giri.
+
 ## Prossimi anelli, in ordine
 
 1. Cancellazione/spostamento di un appuntamento esistente: oggi

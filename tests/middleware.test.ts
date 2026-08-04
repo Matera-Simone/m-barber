@@ -7,11 +7,19 @@ jest.mock('@supabase/ssr', () => ({
   createServerClient: (...args: unknown[]) => mockCreateServerClient(...args),
 }));
 
+const mockVerifyClientSessionToken = jest.fn();
+jest.mock('@/lib/clientSession', () => ({
+  CLIENT_SESSION_COOKIE: 'client_session',
+  verifyClientSessionToken: (...args: unknown[]) => mockVerifyClientSessionToken(...args),
+}));
+
 import { NextRequest } from 'next/server';
 import { middleware } from '@/middleware';
 
-function makeRequest(path: string): NextRequest {
-  return new NextRequest(`http://localhost:3000${path}`);
+function makeRequest(path: string, cookie?: string): NextRequest {
+  return new NextRequest(`http://localhost:3000${path}`, {
+    headers: cookie ? { cookie } : undefined,
+  });
 }
 
 describe('middleware', () => {
@@ -75,5 +83,72 @@ describe('middleware', () => {
     const res = await middleware(makeRequest('/login'));
 
     expect(res.headers.get('location')).toBe('http://localhost:3000/');
+  });
+
+  describe('area cliente (/account)', () => {
+    it('reindirizza a /account/login se senza sessione cliente, senza mai toccare la sessione admin', async () => {
+      const res = await middleware(makeRequest('/account'));
+
+      expect(res.headers.get('location')).toBe('http://localhost:3000/account/login');
+      // Bug che deve restare corretto: l-area cliente e' un ramo separato,
+      // il controllo admin (Supabase Auth) non deve nemmeno essere
+      // interrogato per un percorso /account.
+      expect(mockGetUser).not.toHaveBeenCalled();
+    });
+
+    it('non reindirizza /account/login stesso senza sessione (altrimenti loop infinito)', async () => {
+      const res = await middleware(makeRequest('/account/login'));
+
+      expect(res.headers.get('location')).toBeNull();
+    });
+
+    it('non reindirizza /account/registrati senza sessione', async () => {
+      const res = await middleware(makeRequest('/account/registrati'));
+
+      expect(res.headers.get('location')).toBeNull();
+    });
+
+    it('lascia passare /account con un cookie di sessione cliente valido', async () => {
+      mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+
+      const res = await middleware(makeRequest('/account', 'client_session=token-valido'));
+
+      expect(res.headers.get('location')).toBeNull();
+      expect(mockVerifyClientSessionToken).toHaveBeenCalledWith('token-valido');
+    });
+
+    it('un cookie di sessione cliente non valido conta come non autenticato', async () => {
+      mockVerifyClientSessionToken.mockResolvedValue(null);
+
+      const res = await middleware(makeRequest('/account', 'client_session=token-scaduto'));
+
+      expect(res.headers.get('location')).toBe('http://localhost:3000/account/login');
+    });
+
+    it('reindirizza da /account/login ad /account se gia con una sessione cliente valida', async () => {
+      mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+
+      const res = await middleware(makeRequest('/account/login', 'client_session=token-valido'));
+
+      expect(res.headers.get('location')).toBe('http://localhost:3000/account');
+    });
+
+    it('una sessione admin valida non basta per entrare nell-area cliente (i due controlli sono indipendenti)', async () => {
+      mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
+      mockVerifyClientSessionToken.mockResolvedValue(null);
+
+      const res = await middleware(makeRequest('/account'));
+
+      expect(res.headers.get('location')).toBe('http://localhost:3000/account/login');
+    });
+  });
+
+  it('una sessione cliente valida non basta per entrare nella dashboard admin (i due controlli sono indipendenti)', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+
+    const res = await middleware(makeRequest('/', 'client_session=token-valido'));
+
+    expect(res.headers.get('location')).toBe('http://localhost:3000/login');
   });
 });

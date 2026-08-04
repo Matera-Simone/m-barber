@@ -365,6 +365,39 @@ chiamate del giro, che `isFirstToolCallThisTurn` resti vero per l'intero
 primo giro (non per singola chiamata), e che `MAX_TOOL_CALLS_PER_TURN`
 continui a contare chiamate singole, non giri.
 
+Prima autenticazione per i clienti finali (non il professionista):
+minimale, appoggiata sulla tabella `clients` gia' esistente, **non**
+Supabase Auth. Nessuna verifica del numero di telefono — chi scrive un
+numero e una password viene considerato quella persona, stesso livello
+di fiducia gia' presente su WhatsApp e sulla chat web. Password sempre
+hashate con `bcryptjs` (mai in chiaro), mai una libreria dedicata gia'
+presente nel progetto prima di questo ciclo. Sessione distinta da quella
+admin: un token firmato HMAC-SHA256 (`lib/clientSession.ts`, solo Web
+Crypto API — nessuna libreria JWT, funziona identico sia nel middleware
+che gira su Edge runtime sia nelle Server Action su Node runtime),
+cookie `client_session` mai confuso con i cookie `sb-*` di Supabase
+Auth. `middleware.ts` tratta `/account/*` come un ramo completamente
+indipendente da quello admin: due controlli separati, nessuno dei due
+puo' soddisfare l'altro (verificato con test espliciti in entrambe le
+direzioni).
+
+Durante la progettazione, controllando i dati reali prima di scrivere
+codice, trovato un bug reale (non solo teorico) in `normalizePhone`
+(`lib/schemas.ts`): faceva solo lo strip delle cifre non numeriche, senza
+canonicalizzare il prefisso `+39`/`00`. La tabella `clients` aveva gia'
+due righe per la stessa persona (`393664571614` e `3664571614`) proprio
+per questo — corretto sia il codice (`normalizePhone` ora riconduce un
+numero italiano "nudo" di 9-10 cifre al prefisso 39) sia il dato
+(le due righe consolidate a mano su Supabase, storico verificato prima
+di toccare qualunque riga: nessun'altra tabella referenziava quella
+orfana). Rilevante per questo ciclo perche' la registrazione deve poter
+riconoscere un numero che ha gia' scritto via WhatsApp/chat, indipendente
+da come viene poi digitato nel form.
+
+**Debito noto**: account cliente senza verifica del numero ne' recupero
+password — accettato per la fase di validazione, da rivedere prima di un
+lancio piu' ampio.
+
 ## Prossimi anelli, in ordine
 
 1. Cancellazione/spostamento di un appuntamento esistente: oggi

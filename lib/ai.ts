@@ -573,6 +573,27 @@ interface SessionState {
   pendingProposal: PendingProposal | null;
 }
 
+// Ricevuta visiva per la chat web (card invece di fumetto): valorizzata
+// solo quando QUESTO turno ha eseguito con successo una delle tre azioni
+// che scrivono davvero sul calendario — mai dedotta dal solo testo del
+// modello, stesso principio di forcedReply. dateTime arriva gia'
+// formattato nel fuso del salone (formatLocalDateTime): la chat non deve
+// conoscere il timezone per mostrarlo.
+export interface BookingConfirmed {
+  service: string;
+  dateTime: string;
+  action: 'created' | 'rescheduled' | 'cancelled';
+}
+
+export interface AskReceptionistResult {
+  reply: string;
+  // Vero se il turno si chiude con una pendingProposal in sospeso: stesso
+  // identico valore gia' persistito su Supabase (saveSessionState), non
+  // logica duplicata — vedi il fondo di askReceptionist.
+  awaitingConfirmation: boolean;
+  bookingConfirmed: BookingConfirmed | null;
+}
+
 // Sotto questa soglia di inattivita' la cronologia grezza si azzera (vedi
 // shouldResetHistory): un silenzio piu' lungo di una giornata lavorativa
 // tipica non deve lasciare in vita frasi del modello legate a un contesto
@@ -780,6 +801,10 @@ type ToolOutcome = {
   response: Record<string, unknown>;
   pendingProposal: PendingProposal | null;
   forcedReply: string | null;
+  // null in ogni ramo tranne l'esito di successo reale (dopo
+  // rescheduleAppointment/cancelAppointment, outcome.success): stesso
+  // principio di forcedReply, mai dedotto dal solo testo del modello.
+  bookingConfirmed: BookingConfirmed | null;
 };
 
 async function handleRescheduleAppointment(
@@ -793,6 +818,7 @@ async function handleRescheduleAppointment(
       response: { success: false, reason: 'Non risulta nessun appuntamento attivo per questo numero.' },
       pendingProposal: ctx.pendingProposal,
       forcedReply: null,
+      bookingConfirmed: null,
     };
   }
   if (lookup.status === 'unresolvable') {
@@ -813,6 +839,7 @@ async function handleRescheduleAppointment(
       },
       pendingProposal: null,
       forcedReply: NEEDS_ESCALATION_CUSTOMER_REPLY,
+      bookingConfirmed: null,
     };
   }
   if (lookup.status === 'ambiguous') {
@@ -828,6 +855,7 @@ async function handleRescheduleAppointment(
       },
       pendingProposal: ctx.pendingProposal,
       forcedReply: null,
+      bookingConfirmed: null,
     };
   }
 
@@ -842,6 +870,7 @@ async function handleRescheduleAppointment(
       },
       pendingProposal: null,
       forcedReply: NEEDS_ESCALATION_CUSTOMER_REPLY,
+      bookingConfirmed: null,
     };
   }
 
@@ -863,6 +892,7 @@ async function handleRescheduleAppointment(
         response: NEEDS_SEPARATE_CONFIRMATION_RESPONSE,
         pendingProposal: ctx.pendingProposal,
         forcedReply: NEEDS_CONFIRMATION_CUSTOMER_REPLY,
+        bookingConfirmed: null,
       };
     }
 
@@ -884,6 +914,7 @@ async function handleRescheduleAppointment(
       },
       pendingProposal: ctx.pendingProposal,
       forcedReply: null,
+      bookingConfirmed: null,
     };
   }
 
@@ -925,6 +956,13 @@ async function handleRescheduleAppointment(
     // fallito, stesso rischio (e stessa disciplina) di
     // needsSeparateConfirmation/needsEscalation.
     forcedReply: outcome.success ? null : GENERIC_FAILURE_CUSTOMER_REPLY,
+    bookingConfirmed: outcome.success
+      ? {
+          service: appointment.serviceName,
+          dateTime: formatLocalDateTime(args.new_start, ctx.business.timezone),
+          action: 'rescheduled',
+        }
+      : null,
   };
 }
 
@@ -939,6 +977,7 @@ async function handleCancelAppointment(
       response: { success: false, reason: 'Non risulta nessun appuntamento attivo per questo numero.' },
       pendingProposal: ctx.pendingProposal,
       forcedReply: null,
+      bookingConfirmed: null,
     };
   }
   if (lookup.status === 'unresolvable') {
@@ -954,6 +993,7 @@ async function handleCancelAppointment(
       },
       pendingProposal: null,
       forcedReply: NEEDS_ESCALATION_CUSTOMER_REPLY,
+      bookingConfirmed: null,
     };
   }
   if (lookup.status === 'ambiguous') {
@@ -969,6 +1009,7 @@ async function handleCancelAppointment(
       },
       pendingProposal: ctx.pendingProposal,
       forcedReply: null,
+      bookingConfirmed: null,
     };
   }
 
@@ -983,6 +1024,7 @@ async function handleCancelAppointment(
       },
       pendingProposal: null,
       forcedReply: NEEDS_ESCALATION_CUSTOMER_REPLY,
+      bookingConfirmed: null,
     };
   }
 
@@ -1004,6 +1046,7 @@ async function handleCancelAppointment(
         response: NEEDS_SEPARATE_CONFIRMATION_RESPONSE,
         pendingProposal: ctx.pendingProposal,
         forcedReply: NEEDS_CONFIRMATION_CUSTOMER_REPLY,
+        bookingConfirmed: null,
       };
     }
 
@@ -1031,6 +1074,7 @@ async function handleCancelAppointment(
         proposedAt: new Date().toISOString(),
       },
       forcedReply: null,
+      bookingConfirmed: null,
     };
   }
 
@@ -1060,6 +1104,13 @@ async function handleCancelAppointment(
     response: outcome,
     pendingProposal: null,
     forcedReply: outcome.success ? null : GENERIC_FAILURE_CUSTOMER_REPLY,
+    bookingConfirmed: outcome.success
+      ? {
+          service: appointment.serviceName,
+          dateTime: formatLocalDateTime(appointment.startTime, ctx.business.timezone),
+          action: 'cancelled',
+        }
+      : null,
   };
 }
 
@@ -1119,14 +1170,25 @@ async function timePhase<T>(label: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function askReceptionist({ from, text }: { from: string; text: string }) {
+export async function askReceptionist({
+  from,
+  text,
+}: {
+  from: string;
+  text: string;
+}): Promise<AskReceptionistResult> {
   const turnStart = Date.now();
   const config = await timePhase(`${from} config`, () => loadBusinessConfig());
   if (!config) {
     // Principio 5: mai inventare. Senza una configurazione raggiungibile
     // non sappiamo ne' gli orari ne' i servizi veri: meglio dirlo che
     // rispondere con dati inventati o stantii.
-    return 'Mi dispiace, in questo momento non riesco a controllare la configurazione del salone. Ti faccio ricontattare appena possibile.';
+    return {
+      reply:
+        'Mi dispiace, in questo momento non riesco a controllare la configurazione del salone. Ti faccio ricontattare appena possibile.',
+      awaitingConfirmation: false,
+      bookingConfirmed: null,
+    };
   }
   const { business, services } = config;
 
@@ -1204,9 +1266,15 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
   // altro orario), quell'iterazione successiva lo azzera e si torna a
   // fidarsi del testo del modello.
   let forcedFinalReply: string | null = null;
+  // Stessa disciplina di forcedFinalReply: azzerata ad ogni giro (vedi
+  // sotto), valorizzata solo dai tre rami che scrivono davvero quando
+  // l'esito e' un successo pieno — mai lasciata "in eredita'" da un giro
+  // precedente se quello attuale esegue uno strumento diverso.
+  let bookingConfirmed: BookingConfirmed | null = null;
 
   while (call && iterations < MAX_TOOL_CALLS_PER_TURN) {
     iterations += 1;
+    bookingConfirmed = null;
     let response: Record<string, unknown>;
     // Catturato qui (non riletto da call.name dentro la closure di
     // timePhase piu' sotto): TypeScript perde il narrowing di "call" non
@@ -1392,6 +1460,9 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
           // fallito, stesso rischio (e stessa disciplina) di
           // needsSeparateConfirmation.
           forcedFinalReply = outcome.success ? null : GENERIC_FAILURE_CUSTOMER_REPLY;
+          bookingConfirmed = outcome.success
+            ? { service: serviceName, dateTime: formatLocalDateTime(start, business.timezone), action: 'created' }
+            : null;
         } else {
           console.warn(
             `book_appointment rifiutata dal guardrail per ${from}: messaggio non riconosciuto come conferma affermativa di una proposta in sospeso corrispondente.`
@@ -1414,6 +1485,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
       response = outcome.response;
       pendingProposal = outcome.pendingProposal;
       forcedFinalReply = outcome.forcedReply;
+      bookingConfirmed = outcome.bookingConfirmed;
     } else if (call.name === 'cancel_appointment') {
       const args = (call.args ?? {}) as { appointment_ref?: string };
       const outcome = await handleCancelAppointment(args, {
@@ -1428,6 +1500,7 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
       response = outcome.response;
       pendingProposal = outcome.pendingProposal;
       forcedFinalReply = outcome.forcedReply;
+      bookingConfirmed = outcome.bookingConfirmed;
     } else {
       // Strumento sconosciuto: usciamo dal ciclo e lasciamo che il modello
       // risponda con quello che ha gia'.
@@ -1454,5 +1527,11 @@ export async function askReceptionist({ from, text }: { from: string; text: stri
   // che un testo del modello contraddica un rifiuto gia' deciso dal
   // codice (principio 4 di CLAUDE.md, applicato alla frase finale e non
   // solo all'esecuzione).
-  return forcedFinalReply ?? result.text ?? '';
+  return {
+    reply: forcedFinalReply ?? result.text ?? '',
+    // Stesso valore appena persistito qui sopra in saveSessionState, non
+    // ricalcolato: sono letteralmente la stessa cosa.
+    awaitingConfirmation: pendingProposal !== null,
+    bookingConfirmed,
+  };
 }

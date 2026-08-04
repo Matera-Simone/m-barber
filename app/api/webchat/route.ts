@@ -32,8 +32,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const reply = await askReceptionist({ from: parsed.data.phone, text: parsed.data.message });
-    return NextResponse.json({ reply });
+    const { reply, awaitingConfirmation, bookingConfirmed } = await askReceptionist({
+      from: parsed.data.phone,
+      text: parsed.data.message,
+    });
+    return NextResponse.json({ reply, awaitingConfirmation, bookingConfirmed });
   } catch (err) {
     console.error('Errore nella chat web:', err);
     return NextResponse.json({ error: 'Si e verificato un problema, riprova.' }, { status: 500 });

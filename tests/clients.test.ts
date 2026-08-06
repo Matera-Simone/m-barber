@@ -88,15 +88,19 @@ describe('registerClient', () => {
     jest.clearAllMocks();
   });
 
-  it('numero mai visto: crea la riga con la password hashata', async () => {
+  it('numero mai visto: crea la riga con la password hashata e il nome', async () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     mockUpsert.mockResolvedValue({ error: null });
 
-    const result = await registerClient('391234567890', 'segreta123');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
 
     expect(result).toEqual({ success: true });
     expect(mockUpsert).toHaveBeenCalledWith(
-      expect.objectContaining({ phone_number: '391234567890', updated_at: expect.any(String) })
+      expect.objectContaining({
+        phone_number: '391234567890',
+        name: 'Maria Rossi',
+        updated_at: expect.any(String),
+      })
     );
     // L-hash non e' la password in chiaro, e bcrypt lo riconosce come
     // proprio (prefisso $2 tipico del formato bcrypt).
@@ -105,23 +109,24 @@ describe('registerClient', () => {
     expect(written.password_hash).toMatch(/^\$2[aby]\$/);
   });
 
-  it('numero gia registrato via WhatsApp/chat, senza password: aggiorna la riga riusando lo storico', async () => {
+  it('numero gia registrato via WhatsApp/chat, senza password: aggiorna la riga con il nome dato ora in registrazione', async () => {
     mockMaybeSingle.mockResolvedValue({ data: { password_hash: null }, error: null });
     mockUpsert.mockResolvedValue({ error: null });
 
-    const result = await registerClient('391234567890', 'segreta123');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
 
     expect(result).toEqual({ success: true });
-    // Nessun campo "name": upsert scrive solo le colonne passate, il nome
-    // gia' presente (se c'e') resta intatto.
+    // Il nome dato in registrazione e' piu' autorevole di un eventuale
+    // nome dedotto in passato da una conversazione WhatsApp/chat: lo
+    // sovrascrive, non lo lascia intatto.
     const written = mockUpsert.mock.calls[0][0];
-    expect(written.name).toBeUndefined();
+    expect(written.name).toBe('Maria Rossi');
   });
 
   it('numero gia registrato con password: fallisce con un messaggio chiaro, non tocca nulla', async () => {
     mockMaybeSingle.mockResolvedValue({ data: { password_hash: '$2b$12$giafinta' }, error: null });
 
-    const result = await registerClient('391234567890', 'segreta123');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
 
     expect(result).toEqual({ success: false, reason: 'Numero già registrato, prova ad accedere.' });
     expect(mockUpsert).not.toHaveBeenCalled();
@@ -130,7 +135,7 @@ describe('registerClient', () => {
   it('restituisce un errore generico se il controllo iniziale fallisce, senza esplodere', async () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
 
-    const result = await registerClient('391234567890', 'segreta123');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
 
     expect(result).toEqual({ success: false, reason: 'Errore tecnico, riprova.' });
   });
@@ -139,7 +144,7 @@ describe('registerClient', () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     mockUpsert.mockResolvedValue({ error: { message: 'connessione persa' } });
 
-    const result = await registerClient('391234567890', 'segreta123');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
 
     expect(result).toEqual({ success: false, reason: 'Errore tecnico, riprova.' });
   });
@@ -153,7 +158,7 @@ describe('verifyClientPassword', () => {
   it('restituisce true se la password corrisponde all-hash salvato', async () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
     mockUpsert.mockResolvedValue({ error: null });
-    await registerClient('391234567890', 'segreta123');
+    await registerClient('391234567890', 'segreta123', 'Maria Rossi');
     const realHash = mockUpsert.mock.calls[0][0].password_hash;
 
     mockMaybeSingle.mockResolvedValueOnce({ data: { password_hash: realHash }, error: null });

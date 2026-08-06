@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
@@ -27,7 +28,14 @@ export default async function AccountPage() {
       </h1>
       <p className="mt-1 text-sm text-ink/60">Sei connesso come {session.phone}.</p>
 
-      <form action={logoutClientAction} className="mt-8">
+      <Link
+        href="/account/prenota"
+        className="mt-8 w-full rounded-lg bg-rust px-4 py-2 text-center text-sm font-medium text-white transition-colors hover:bg-rust-hover"
+      >
+        Prenota un appuntamento
+      </Link>
+
+      <form action={logoutClientAction} className="mt-4">
         <button
           type="submit"
           className="w-full rounded-lg border border-hairline bg-paper px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-hairline/40"

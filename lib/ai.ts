@@ -7,19 +7,23 @@ import {
 } from './appointments';
 import { getClientName, upsertClientName } from './clients';
 import {
+  addMinutesIso,
   bookAppointment,
   buildCalendarClient,
   cancelAppointment,
   checkAvailability,
+  checkDayAvailability,
+  hasEnoughNotice,
   intervalsOverlap,
+  overlapsBreak,
   rescheduleAppointment,
   type CalendarClient,
 } from './calendar';
 import { isAffirmativeConfirmation } from './confirmation';
-import { formatLocalDateTime, formatOwnerDateTime, toDayKey, zonedTimeToUtcMillis } from './dateFormat';
+import { formatLocalDateTime, formatOwnerDateTime, toDayKey } from './dateFormat';
 import { getAuthenticatedGoogleClient } from './googleAuth';
 import { supabase } from './supabase';
-import { sendWhatsAppMessage } from './whatsapp';
+import { notifyOwner } from './whatsapp';
 
 // @google/generative-ai e' deprecato (vedi
 // https://github.com/google-gemini/deprecated-generative-ai-js): Google
@@ -120,102 +124,11 @@ function roundDurationToGranularity(
   return rounded;
 }
 
-function addMinutesIso(startIso: string, minutes: number): string {
-  const start = new Date(startIso);
-  return new Date(start.getTime() + minutes * 60_000).toISOString();
-}
-
-// Il calendario Google non sa nulla della pausa pranzo del salone (e'
-// configurazione nostra, non un evento sul calendario): la sovrapposizione
-// va calcolata qui, deterministicamente, con la stessa logica e la stessa
-// disciplina gia' usata per gli eventi busy in checkAvailability — non
-// lasciamo che sia il modello a dedurlo dal testo del prompt (che resta
-// solo la spiegazione da dare al cliente, non la fonte di verita').
-// breakStart/breakEnd sono orari di parete (es. "13:00:00"), la stessa
-// pausa si ripete ogni giorno: vanno ancorati alla data del giorno
-// richiesto (nel fuso del salone) prima di poterli confrontare con
-// start/end, che sono istanti assoluti.
-function overlapsBreak(startIso: string, endIso: string, business: BusinessConfig): boolean {
-  if (!business.breakStart || !business.breakEnd) return false;
-
-  const dayKey = toDayKey(new Date(startIso), business.timezone);
-  const breakStartMillis = zonedTimeToUtcMillis(dayKey, business.breakStart, business.timezone);
-  const breakEndMillis = zonedTimeToUtcMillis(dayKey, business.breakEnd, business.timezone);
-
-  return intervalsOverlap(
-    new Date(startIso).getTime(),
-    new Date(endIso).getTime(),
-    breakStartMillis,
-    breakEndMillis
-  );
-}
-
-// Quanti orari liberi di esempio restituire al massimo da
-// checkDayAvailability: al modello serve sapere che il giorno non e' pieno
-// e vedere qualche alternativa concreta, non l'intero elenco degli slot.
-const MAX_DAY_AVAILABILITY_SLOTS = 5;
-
-// Risponde a una domanda diversa da quella di checkAvailability ("questo
-// slot preciso e' libero?"): "c'e' un buco QUALUNQUE in questo giorno?".
-// Nato da un bug reale: con l'agenda piena, il modello continuava a
-// chiedere al cliente di indovinare un altro orario invece di concludere
-// da solo che l'intera giornata non aveva disponibilita' — nessuno
-// strumento gli permetteva di saperlo senza controllare slot per slot.
-// Una sola chiamata freebusy per l'intera fascia di apertura (via
-// checkAvailability, qui riusata solo per il suo campo busy) sostituisce N
-// controlli separati. La sovrapposizione con pausa pranzo, preavviso
-// minimo e giorni di chiusura e' calcolata qui, deterministicamente, mai
-// lasciata dedurre al modello — stessa disciplina di overlapsBreak.
-async function checkDayAvailability(
-  calendar: CalendarClient,
-  dayKey: string,
-  service: ServiceConfig,
-  business: BusinessConfig
-): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
-  const [year, month, day] = dayKey.split('-').map(Number);
-  const jsWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  const isoWeekday = jsWeekday === 0 ? 7 : jsWeekday;
-  if (business.closedWeekdays.includes(isoWeekday)) {
-    return { hasAvailability: false, freeSlots: [] };
-  }
-
-  const dayStartMillis = zonedTimeToUtcMillis(dayKey, business.opensAt, business.timezone);
-  const dayEndMillis = zonedTimeToUtcMillis(dayKey, business.closesAt, business.timezone);
-
-  const { busy } = await checkAvailability(
-    calendar,
-    new Date(dayStartMillis).toISOString(),
-    new Date(dayEndMillis).toISOString()
-  );
-  const busyIntervals = busy
-    .filter((interval) => interval.start && interval.end)
-    .map((interval) => ({
-      start: new Date(interval.start as string).getTime(),
-      end: new Date(interval.end as string).getTime(),
-    }));
-
-  const granularityMs = business.slotGranularityMinutes * 60_000;
-  const durationMs = service.durationMinutes * 60_000;
-  const freeSlots: string[] = [];
-
-  for (
-    let slotStart = dayStartMillis;
-    slotStart + durationMs <= dayEndMillis;
-    slotStart += granularityMs
-  ) {
-    const slotEnd = slotStart + durationMs;
-    const slotStartIso = new Date(slotStart).toISOString();
-
-    if (!hasEnoughNotice(slotStartIso, business.minNoticeHours)) continue;
-    if (overlapsBreak(slotStartIso, new Date(slotEnd).toISOString(), business)) continue;
-    if (busyIntervals.some((b) => intervalsOverlap(slotStart, slotEnd, b.start, b.end))) continue;
-
-    freeSlots.push(slotStartIso);
-    if (freeSlots.length >= MAX_DAY_AVAILABILITY_SLOTS) break;
-  }
-
-  return { hasAvailability: freeSlots.length > 0, freeSlots };
-}
+// addMinutesIso, overlapsBreak, checkDayAvailability e hasEnoughNotice
+// vivono ora in lib/calendar.ts (esportate): la prenotazione a bottoni in
+// /account le riusa direttamente, senza passare da qui — un solo posto
+// dove vive questo calcolo, non duplicato tra motore AI e interfaccia a
+// bottoni.
 
 // Configurazione del salone (orari, servizi e le loro durate), letta da
 // Supabase invece che hardcoded nel prompt: cosi lo stesso motore serve
@@ -708,42 +621,10 @@ function isPendingProposalMatch(
   return ageMinutes <= PROPOSAL_TTL_MINUTES;
 }
 
-function hasEnoughNotice(startIso: string, minNoticeHours: number): boolean {
-  const hoursUntilStart = (new Date(startIso).getTime() - Date.now()) / 3_600_000;
-  return hoursUntilStart >= minNoticeHours;
-}
-
-// Cancello esplicito, non una condizione per esclusione: solo il valore
-// esatto 'true' riattiva l'invio reale, qualunque altro valore (assente,
-// vuoto, 'false', refuso) resta disattivato — whitelist, non blacklist
-// (principio 3 di CLAUDE.md), applicata qui all'invio invece che
-// all'autonomia dell'assistente. Nessuna modifica alla logica che decide
-// QUANDO notificare (successo/ATTENZIONE): questo e' solo un cancello
-// prima del tentativo di invio vero, pensato per essere riattivato
-// cambiando la variabile su Vercel, senza toccare codice.
-function isNotifyOwnerEnabled(): boolean {
-  return process.env.NOTIFY_OWNER_ENABLED === 'true';
-}
-
-async function notifyOwner(business: BusinessConfig, message: string): Promise<void> {
-  if (!business.ownerPhoneNumber) return;
-
-  if (!isNotifyOwnerEnabled()) {
-    // Non e' un errore: le notifiche WhatsApp al professionista sono
-    // disattivate per questa fase (vedi CLAUDE.md, "Debiti noti") — il
-    // messaggio resta visibile solo nei log, non va perso silenziosamente.
-    console.warn(
-      `Notifica al professionista non inviata (NOTIFY_OWNER_ENABLED disattivo): ${message}`
-    );
-    return;
-  }
-
-  try {
-    await sendWhatsAppMessage(business.ownerPhoneNumber, message);
-  } catch (err) {
-    console.error('Errore nell\'avvisare il professionista via WhatsApp:', err);
-  }
-}
+// hasEnoughNotice vive ora in lib/calendar.ts (esportata), notifyOwner in
+// lib/whatsapp.ts — stesso motivo di overlapsBreak/checkDayAvailability
+// sopra: riusate direttamente dalla prenotazione a bottoni in /account,
+// non duplicate.
 
 const NEEDS_SEPARATE_CONFIRMATION_RESPONSE = {
   success: false,

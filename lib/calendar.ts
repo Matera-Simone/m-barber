@@ -1,4 +1,5 @@
 import { google } from 'googleapis';
+import { toDayKey, zonedTimeToUtcMillis } from './dateFormat';
 import { getOAuthClient } from './googleAuth';
 
 // Tipo del client Calendar gia' autenticato, costruito una sola volta
@@ -229,4 +230,135 @@ export async function cancelAppointment(
   }
 
   return { success: true };
+}
+
+// Forma minimale del salone di cui questo file ha davvero bisogno — non
+// un import di BusinessConfig/BusinessRecord da lib/ai.ts o
+// lib/businesses.ts: qualunque oggetto con questi campi va bene
+// (tipizzazione strutturale), cosi' questo modulo resta indipendente da
+// chi lo chiama (il motore AI, o una schermata di prenotazione a
+// bottoni che non passa da Gemini).
+export interface AvailabilityBusinessConfig {
+  opensAt: string;
+  closesAt: string;
+  breakStart: string | null;
+  breakEnd: string | null;
+  closedWeekdays: number[];
+  timezone: string;
+  slotGranularityMinutes: number;
+  minNoticeHours: number;
+}
+
+export interface AvailabilityService {
+  name: string;
+  durationMinutes: number;
+}
+
+// Esportata per lo stesso motivo di hasEnoughNotice/overlapsBreak sotto:
+// riusata sia da lib/ai.ts (book/reschedule) sia dalla prenotazione a
+// bottoni in /account, un solo posto dove vive questo calcolo.
+export function addMinutesIso(startIso: string, minutes: number): string {
+  const start = new Date(startIso);
+  return new Date(start.getTime() + minutes * 60_000).toISOString();
+}
+
+export function hasEnoughNotice(startIso: string, minNoticeHours: number): boolean {
+  const hoursUntilStart = (new Date(startIso).getTime() - Date.now()) / 3_600_000;
+  return hoursUntilStart >= minNoticeHours;
+}
+
+// Il calendario Google non sa nulla della pausa pranzo del salone (e'
+// configurazione nostra, non un evento sul calendario): la sovrapposizione
+// va calcolata qui, deterministicamente. breakStart/breakEnd sono orari
+// di parete (es. "13:00:00"), la stessa pausa si ripete ogni giorno:
+// vanno ancorati alla data del giorno richiesto (nel fuso del salone)
+// prima di poterli confrontare con start/end, che sono istanti assoluti.
+export function overlapsBreak(
+  startIso: string,
+  endIso: string,
+  business: AvailabilityBusinessConfig
+): boolean {
+  if (!business.breakStart || !business.breakEnd) return false;
+
+  const dayKey = toDayKey(new Date(startIso), business.timezone);
+  const breakStartMillis = zonedTimeToUtcMillis(dayKey, business.breakStart, business.timezone);
+  const breakEndMillis = zonedTimeToUtcMillis(dayKey, business.breakEnd, business.timezone);
+
+  return intervalsOverlap(
+    new Date(startIso).getTime(),
+    new Date(endIso).getTime(),
+    breakStartMillis,
+    breakEndMillis
+  );
+}
+
+// Quanti orari liberi restituire al massimo: sia al modello (che deve solo
+// sapere che il giorno non e' pieno e vedere qualche alternativa
+// concreta, non l'intero elenco) sia alla schermata "Agenda del giorno"
+// della prenotazione a bottoni (una fila di card, non uno scroll infinito).
+const MAX_DAY_AVAILABILITY_SLOTS = 5;
+
+/**
+ * Risponde a "c'e' un buco QUALUNQUE in questo giorno?" (diverso da
+ * checkAvailability, che risponde solo per uno slot preciso). Nato da un
+ * bug reale nel motore AI: con l'agenda piena, il modello continuava a
+ * chiedere al cliente di indovinare un altro orario invece di concludere
+ * da solo che l'intera giornata non aveva disponibilita'. Riusata ora
+ * anche dalla prenotazione a bottoni in /account — stessa funzione,
+ * stesso calcolo, mai duplicato. Una sola chiamata freebusy per l'intera
+ * fascia di apertura (via checkAvailability, qui riusata solo per il suo
+ * campo busy) sostituisce N controlli separati. La sovrapposizione con
+ * pausa pranzo, preavviso minimo e giorni di chiusura e' calcolata qui,
+ * deterministicamente, mai lasciata dedurre al modello o all'interfaccia
+ * che chiama.
+ */
+export async function checkDayAvailability(
+  calendar: CalendarClient,
+  dayKey: string,
+  service: AvailabilityService,
+  business: AvailabilityBusinessConfig
+): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  const jsWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const isoWeekday = jsWeekday === 0 ? 7 : jsWeekday;
+  if (business.closedWeekdays.includes(isoWeekday)) {
+    return { hasAvailability: false, freeSlots: [] };
+  }
+
+  const dayStartMillis = zonedTimeToUtcMillis(dayKey, business.opensAt, business.timezone);
+  const dayEndMillis = zonedTimeToUtcMillis(dayKey, business.closesAt, business.timezone);
+
+  const { busy } = await checkAvailability(
+    calendar,
+    new Date(dayStartMillis).toISOString(),
+    new Date(dayEndMillis).toISOString()
+  );
+  const busyIntervals = busy
+    .filter((interval) => interval.start && interval.end)
+    .map((interval) => ({
+      start: new Date(interval.start as string).getTime(),
+      end: new Date(interval.end as string).getTime(),
+    }));
+
+  const granularityMs = business.slotGranularityMinutes * 60_000;
+  const durationMs = service.durationMinutes * 60_000;
+  const freeSlots: string[] = [];
+
+  for (
+    let slotStart = dayStartMillis;
+    slotStart + durationMs <= dayEndMillis;
+    slotStart += granularityMs
+  ) {
+    const slotEnd = slotStart + durationMs;
+    const slotStartIso = new Date(slotStart).toISOString();
+
+    if (!hasEnoughNotice(slotStartIso, business.minNoticeHours)) continue;
+    if (overlapsBreak(slotStartIso, new Date(slotEnd).toISOString(), business)) continue;
+    if (busyIntervals.some((b) => intervalsOverlap(slotStart, slotEnd, b.start, b.end))) continue;
+
+    freeSlots.push(slotStartIso);
+    if (freeSlots.length >= MAX_DAY_AVAILABILITY_SLOTS) break;
+  }
+
+  return { hasAvailability: freeSlots.length > 0, freeSlots };
 }

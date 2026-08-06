@@ -45,15 +45,17 @@ export type RegisterClientResult = { success: true } | { success: false; reason:
  * presente su quei due canali (chi scrive un numero e una password viene
  * considerato quella persona).
  *
- * Se la riga esiste ma senza password_hash (un cliente che ha gia'
- * scritto via WhatsApp/chat prima di registrarsi), l'upsert aggiorna solo
- * quella colonna, riusando lo storico (name, updated_at precedente)
- * gia' presente — non lo sovrascrive, upsert scrive solo le colonne
- * passate qui, stesso comportamento di upsertClientName sopra.
+ * Il nome e' un dato dell'account (chi sei), non della singola
+ * prenotazione: si raccoglie qui, non altrove. Se la riga esiste gia'
+ * (un cliente che ha scritto via WhatsApp/chat prima di registrarsi, con
+ * o senza un nome dedotto da quella conversazione), il nome dato in
+ * questo form e' piu' autorevole e lo sovrascrive — chi si registra sta
+ * confermando attivamente chi e'.
  */
 export async function registerClient(
   phoneNumber: string,
-  password: string
+  password: string,
+  name: string
 ): Promise<RegisterClientResult> {
   const { data: existing, error: lookupError } = await supabase
     .from(CLIENTS_TABLE)
@@ -75,6 +77,7 @@ export async function registerClient(
   const { error: saveError } = await supabase.from(CLIENTS_TABLE).upsert({
     phone_number: phoneNumber,
     password_hash: passwordHash,
+    name,
     updated_at: new Date().toISOString(),
   });
 

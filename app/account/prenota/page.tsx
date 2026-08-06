@@ -1,0 +1,56 @@
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { getBusiness } from '@/lib/businesses';
+import { getClientName } from '@/lib/clients';
+import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
+import { toDayKey } from '@/lib/dateFormat';
+import { listServices } from '@/lib/services';
+import BookingFlow from './BookingFlow';
+
+// Stessa riverifica di app/account/page.tsx: il middleware ha gia'
+// bloccato le richieste senza sessione prima di arrivare qui, questa
+// serve solo a leggere il numero dal token per caricare nome e servizi.
+export default async function PrenotaPage() {
+  const token = cookies().get(CLIENT_SESSION_COOKIE)?.value;
+  const session = token ? await verifyClientSessionToken(token) : null;
+
+  if (!session) {
+    redirect('/account/login');
+  }
+
+  const business = await getBusiness();
+  if (!business) {
+    // Principio 5: mai inventare. Senza il salone non sappiamo ne' i
+    // servizi ne' gli orari: meglio dirlo che mostrare un flusso rotto.
+    return (
+      <main className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center p-6 text-center">
+        <p className="text-sm text-ink/60">
+          Non riesco a caricare la configurazione del salone in questo momento. Riprova tra poco.
+        </p>
+      </main>
+    );
+  }
+
+  const [services, clientName] = await Promise.all([
+    listServices(business.id),
+    getClientName(session.phone),
+  ]);
+
+  return (
+    <BookingFlow
+      services={services.map((s) => ({
+        id: s.id,
+        name: s.name,
+        durationMinutes: s.durationMinutes,
+      }))}
+      timezone={business.timezone}
+      closedWeekdays={business.closedWeekdays}
+      // Calcolato qui (fuso del salone), non lasciato al client: il
+      // dispositivo del cliente potrebbe trovarsi in un fuso diverso da
+      // quello del salone, e "oggi" deve essere lo stesso concetto usato
+      // dal resto del sistema (checkDayAvailability, hasEnoughNotice).
+      initialDayKey={toDayKey(new Date(), business.timezone)}
+      clientName={clientName}
+    />
+  );
+}

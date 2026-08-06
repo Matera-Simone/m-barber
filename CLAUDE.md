@@ -398,17 +398,54 @@ da come viene poi digitato nel form.
 password — accettato per la fase di validazione, da rivedere prima di un
 lancio piu' ampio.
 
+Dentro `/account`, dopo il login, un flusso di prenotazione a bottoni
+(`app/account/prenota/`) che bypassa deliberatamente il motore AI: tre
+schermate (servizio → agenda del giorno con navigazione avanti/indietro
+che salta i giorni di chiusura fissa del salone → conferma), tutte
+implementate come Server Component + Server Actions (`actions.ts`) che
+chiamano direttamente `lib/calendar.ts`/`lib/appointments.ts`/
+`lib/whatsapp.ts` — mai `askReceptionist`, mai Gemini. Per renderlo
+possibile senza duplicare logica, tre funzioni che vivevano solo dentro
+`lib/ai.ts` sono state estratte ed esportate verso i moduli engine-agnostic
+gia' esistenti: `checkDayAvailability`/`overlapsBreak`/`hasEnoughNotice`/
+`addMinutesIso` in `lib/calendar.ts`, `notifyOwner`/`isNotifyOwnerEnabled`
+in `lib/whatsapp.ts` — un solo posto dove vive ciascun calcolo, riusato sia
+dal motore conversazionale sia da questa UI. Il telefono usato per
+scrivere la prenotazione viene sempre dal cookie di sessione verificato
+(`lib/clientSession.ts`), mai da un parametro passato dal client. Stesso
+controllo di preavviso minimo del motore (`hasEnoughNotice`); la
+prevenzione doppie prenotazioni e' equivalente ma non identica: il motore
+conversazionale si fida di una proposta in sospeso appena verificata
+(`pendingProposal`, stato che qui non esiste), questo flusso invece
+riverifica la disponibilita' dello slot specifico (`checkAvailability`)
+subito prima di scrivere, cosi' un'agenda rimasta aperta un po' o una
+prenotazione concorrente non porta comunque a un doppio appuntamento.
+Il nome dell'evento usa `clients.name` quando gia' noto (raccolto in
+registrazione), altrimenti ricade sul numero di telefono — lo stesso caso
+residuale gia' previsto quando e' stato aggiunto il nome alla
+registrazione.
+
+Coperto da test automatici (Server Actions con le dipendenze esterne
+mockate, componente React con Testing Library, build di produzione
+pulita) ma non ancora da una verifica end-to-end dal vivo contro il
+Calendar/Supabase reali — a differenza dei cicli precedenti (auth
+cliente, riquadro "vivo"), quella verifica live va eseguita con
+un'esplicita conferma dell'utente prima di creare un vero evento reale,
+non autonomamente.
+
 ## Prossimi anelli, in ordine
 
-1. Cancellazione/spostamento di un appuntamento esistente: oggi
-   `book_appointment` sa solo creare, non modificare ne' disdire.
-2. Whitelist esplicita e protocollo di escalation come logica vera,
+1. Whitelist esplicita e protocollo di escalation come logica vera,
    non solo istruzioni nel prompt.
-3. Multi-tenant (più professionisti, ciascuno con la propria
+2. Multi-tenant (più professionisti, ciascuno con la propria
    configurazione e il proprio calendario collegato).
-4. Altri canali (voce, Instagram), come nuovi adattatori — la chat web
+3. Altri canali (voce, Instagram), come nuovi adattatori — la chat web
    e' gia' stata aggiunta come secondo adattatore reale (vedi "Stato
    attuale"), motore invariato.
+
+Cancellazione/spostamento di un appuntamento esistente (`reschedule_appointment`/
+`cancel_appointment`) e il flusso di prenotazione a bottoni in `/account`
+sono gia' completi (vedi "Stato attuale") — non piu' in questa lista.
 
 ## Cosa non fare, anche se sembra una scorciatoia ragionevole
 

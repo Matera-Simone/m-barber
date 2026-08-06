@@ -5,9 +5,21 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: '#1F2328',
-        paper: '#F7F6F3',
-        hairline: '#E3E0DA',
+        // Tema scuro: ink/paper mantengono lo stesso RUOLO di sempre in
+        // tutto il resto del codice (ink = testo primario, paper =
+        // superficie/sfondo primario, hairline = divisore sottile) — solo
+        // i valori sono invertiti, un solo punto dove farlo invece di
+        // toccare ogni singolo componente che usa questi token (il
+        // sistema di design "inchiostro/carta" era gia' applicato in modo
+        // consistente ovunque, verificato prima di questo cambio).
+        ink: '#EDEBE6',
+        paper: '#15181B',
+        hairline: '#33383D',
+        // Superficie di card in evidenza (piu' chiara dello sfondo "paper"
+        // sotto di lei), distinta apposta dal token paper: usata dove una
+        // card deve risaltare sullo sfondo scuro invece di confondersi con
+        // esso (agenda di prenotazione, card della dashboard).
+        surface: '#262B30',
         rust: { DEFAULT: '#B8722E', hover: '#9C5F26' },
         moss: { DEFAULT: '#2E6F64', hover: '#255A51' },
         brick: { DEFAULT: '#B23B2E', hover: '#8F2F25' },

@@ -1132,10 +1132,23 @@ export async function askReceptionist({
   // turno: serve a riconoscere quando un'azione che scrive (book/reschedule/
   // cancel) arriva incatenata subito dopo un altro strumento nello stesso
   // messaggio del cliente, senza che sia mai arrivata una conferma
-  // separata (principio 4 di CLAUDE.md).
+  // separata (principio 4 di CLAUDE.md). Resta vero per l'intero primo
+  // giro (tutte le function call della stessa risposta di Gemini), non
+  // solo per la prima chiamata di quel giro: si azzera una sola volta,
+  // dopo aver rimandato le functionResponse dell'intero giro (vedi sotto).
   let isFirstToolCallThisTurn = true;
 
-  let call = result.functionCalls?.[0];
+  // Bug reale corretto: Gemini puo' restituire piu' function call nella
+  // stessa risposta (es. provide_client_name + check_availability
+  // insieme, cosa che il modello fa spesso quando un cliente nuovo
+  // fornisce il nome dopo aver chiesto un orario). Il ciclo processa ora
+  // TUTTE le chiamate di ogni giro, in ordine, e rimanda tutte le loro
+  // functionResponse insieme in un solo chat.sendMessage — non solo la
+  // prima, che veniva eseguita mentre le altre erano scartate in
+  // silenzio: il modello, credendone gia' eseguita anche la seconda, ne
+  // inventava l'esito in prosa nel giro successivo invece di leggere un
+  // risultato vero (violazione dei principi 4 e 5).
+  let calls = result.functionCalls ?? [];
   let iterations = 0;
 
   // Se non null, sovrascrive il testo che il modello scriverebbe per
@@ -1153,7 +1166,15 @@ export async function askReceptionist({
   // precedente se quello attuale esegue uno strumento diverso.
   let bookingConfirmed: BookingConfirmed | null = null;
 
-  while (call && iterations < MAX_TOOL_CALLS_PER_TURN) {
+  while (calls.length > 0 && iterations < MAX_TOOL_CALLS_PER_TURN) {
+    // Tutte le functionResponse di QUESTO giro, nello stesso ordine delle
+    // function call ricevute: rimandate insieme in un solo sendMessage
+    // dopo il for, non una per una — Gemini si aspetta una risposta per
+    // ciascuna delle chiamate che ha fatto nello stesso giro, non solo
+    // per la prima.
+    const functionResponseParts: { functionResponse: { name: string | undefined; response: Record<string, unknown> } }[] = [];
+
+    for (const call of calls) {
     iterations += 1;
     bookingConfirmed = null;
     let response: Record<string, unknown>;
@@ -1383,20 +1404,29 @@ export async function askReceptionist({
       forcedFinalReply = outcome.forcedReply;
       bookingConfirmed = outcome.bookingConfirmed;
     } else {
-      // Strumento sconosciuto: usciamo dal ciclo e lasciamo che il modello
-      // risponda con quello che ha gia'.
-      break;
+      // Strumento sconosciuto (non dovrebbe succedere: Gemini e' vincolato
+      // ai tool dichiarati in buildTools). Rispondiamo con un errore invece
+      // di abbandonare il giro a meta': le altre chiamate di questo stesso
+      // giro, gia' eseguite per davvero, devono comunque ricevere la loro
+      // functionResponse — abbandonarle qui le lascerebbe eseguite ma mai
+      // comunicate al modello, esattamente la classe di bug che questo
+      // ciclo deve evitare.
+      response = { error: `Strumento "${call.name}" non riconosciuto.` };
+      forcedFinalReply = null;
     }
 
     console.log(`[timing] ${toolLabel} fine (${Date.now() - toolStart}ms)`);
+    functionResponseParts.push({ functionResponse: { name: callName, response } });
+    }
 
     result = await timePhase(`${from} gemini_${iterations + 1}`, () =>
-      chat.sendMessage({
-        message: [{ functionResponse: { name: callName, response } }],
-      })
+      chat.sendMessage({ message: functionResponseParts })
     );
+    // Si azzera una sola volta per giro (non per singola chiamata al suo
+    // interno): tutte le chiamate del primo giro devono vedere lo stesso
+    // valore, vedi il commento sopra la dichiarazione.
     isFirstToolCallThisTurn = false;
-    call = result.functionCalls?.[0];
+    calls = result.functionCalls ?? [];
   }
 
   await timePhase(`${from} session_save`, () =>

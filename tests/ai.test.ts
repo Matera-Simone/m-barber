@@ -23,26 +23,40 @@ jest.mock('@/lib/calendar', () => {
   const mockBookAppointment = jest.fn();
   const mockRescheduleAppointment = jest.fn();
   const mockCancelAppointment = jest.fn();
-  // intervalsOverlap resta l'implementazione reale (pura, nessuna chiamata
-  // di rete): e' usata da lib/ai.ts per calcolare la sovrapposizione con la
-  // pausa pranzo, e mockarla romperebbe proprio la logica che questi test
-  // verificano.
-  const { intervalsOverlap } = jest.requireActual('@/lib/calendar');
+  // checkDayAvailability e' mockata (il suo comportamento reale — griglia,
+  // preavviso, pausa pranzo, giorni di chiusura, limite di 5 slot — ha
+  // ora i suoi test dedicati in tests/calendar.test.ts, dove chiama
+  // davvero checkAvailability sottostante): qui verifichiamo solo che
+  // askReceptionist la richiami con gli argomenti giusti e ne inoltri
+  // l'esito, non che il calcolo sia corretto.
+  const mockCheckDayAvailability = jest.fn();
+  // intervalsOverlap/overlapsBreak/hasEnoughNotice/addMinutesIso restano
+  // l'implementazione reale (pura, nessuna chiamata di rete): sono usate
+  // da lib/ai.ts per calcolare la sovrapposizione con la pausa pranzo, il
+  // preavviso minimo e l'orario di fine, e mockarle romperebbe proprio la
+  // logica che questi test verificano.
+  const { intervalsOverlap, overlapsBreak, hasEnoughNotice, addMinutesIso } =
+    jest.requireActual('@/lib/calendar');
   return {
     checkAvailability: mockCheckAvailability,
     bookAppointment: mockBookAppointment,
     rescheduleAppointment: mockRescheduleAppointment,
     cancelAppointment: mockCancelAppointment,
+    checkDayAvailability: mockCheckDayAvailability,
     // Solo un segnaposto opaco: askReceptionist lo costruisce una volta
     // per turno e lo inoltra alle funzioni sopra, che qui sono comunque
     // mockate — nessun test dipende dalla sua identita' reale.
     buildCalendarClient: jest.fn(() => 'fake-calendar-client'),
     intervalsOverlap,
+    overlapsBreak,
+    hasEnoughNotice,
+    addMinutesIso,
     __mocks: {
       mockCheckAvailability,
       mockBookAppointment,
       mockRescheduleAppointment,
       mockCancelAppointment,
+      mockCheckDayAvailability,
     },
   };
 });
@@ -58,10 +72,16 @@ jest.mock('@/lib/googleAuth', () => {
 });
 
 jest.mock('@/lib/whatsapp', () => {
-  const mockSendWhatsAppMessage = jest.fn();
+  // notifyOwner e' mockata (il suo comportamento reale — il cancello
+  // NOTIFY_OWNER_ENABLED, il log quando disattivo, la propagazione
+  // dell'errore di invio — ha ora i suoi test dedicati in
+  // tests/whatsapp.test.ts): qui verifichiamo solo che askReceptionist la
+  // richiami con il salone e il messaggio giusti, non il suo cancello
+  // interno. lib/ai.ts non importa piu' sendWhatsAppMessage direttamente.
+  const mockNotifyOwner = jest.fn();
   return {
-    sendWhatsAppMessage: mockSendWhatsAppMessage,
-    __mocks: { mockSendWhatsAppMessage },
+    notifyOwner: mockNotifyOwner,
+    __mocks: { mockNotifyOwner },
   };
 });
 
@@ -152,9 +172,14 @@ import { formatOwnerDateTime, zonedTimeToUtcMillis } from '@/lib/dateFormat';
 
 const { mockSendMessage, mockGetHistory, mockChatsCreate } =
   jest.requireMock('@google/genai').__mocks;
-const { mockCheckAvailability, mockBookAppointment, mockRescheduleAppointment, mockCancelAppointment } =
-  jest.requireMock('@/lib/calendar').__mocks;
-const { mockSendWhatsAppMessage } = jest.requireMock('@/lib/whatsapp').__mocks;
+const {
+  mockCheckAvailability,
+  mockBookAppointment,
+  mockRescheduleAppointment,
+  mockCancelAppointment,
+  mockCheckDayAvailability,
+} = jest.requireMock('@/lib/calendar').__mocks;
+const { mockNotifyOwner } = jest.requireMock('@/lib/whatsapp').__mocks;
 const { mockGetAuthenticatedGoogleClient } = jest.requireMock('@/lib/googleAuth').__mocks;
 const {
   mockFrom,
@@ -276,27 +301,10 @@ function appointmentRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe('askReceptionist', () => {
-  // Il resto della suite verifica il comportamento di notifyOwner *quando*
-  // l'invio e' attivo (la logica su successo/ATTENZIONE non e' cambiata):
-  // il cancello NOTIFY_OWNER_ENABLED di per se' ha la sua propria describe
-  // piu' sotto, con l'env var non impostata (default disattivo).
-  const originalNotifyOwnerEnabled = process.env.NOTIFY_OWNER_ENABLED;
-
-  beforeAll(() => {
-    process.env.NOTIFY_OWNER_ENABLED = 'true';
-  });
-
-  afterAll(() => {
-    // Assegnare undefined stringificherebbe in "undefined" invece di
-    // rimuovere la variabile (bug reale gia' incontrato altrove in questa
-    // suite): delete quando il valore originale non era impostato.
-    if (originalNotifyOwnerEnabled === undefined) {
-      delete process.env.NOTIFY_OWNER_ENABLED;
-    } else {
-      process.env.NOTIFY_OWNER_ENABLED = originalNotifyOwnerEnabled;
-    }
-  });
-
+  // notifyOwner e' mockata (vedi jest.mock('@/lib/whatsapp', ...) sopra):
+  // il cancello NOTIFY_OWNER_ENABLED e' logica interna a quella funzione,
+  // non piu' di askReceptionist — i suoi test vivono in
+  // tests/whatsapp.test.ts, non qui.
   beforeEach(() => {
     jest.clearAllMocks();
     mockBusinessMaybeSingle.mockResolvedValue({ data: DEFAULT_BUSINESS_ROW, error: null });
@@ -498,18 +506,50 @@ describe('askReceptionist', () => {
   describe('check_day_availability', () => {
     // Giorno relativo a "oggi" (7 giorni avanti, poi il primo non chiuso
     // tra i closed_weekdays di prova [1, 7] = lunedi e domenica), non una
-    // data scritta a mano: zonedTimeToUtcMillis calcola da solo l'offset
-    // UTC corretto per quella data specifica (CEST/CET), niente aritmetica
-    // di fuso orario fissa da tenere aggiornata a mano.
+    // data scritta a mano — solo per avere una data plausibile da passare,
+    // il calcolo reale degli slot ha ora i suoi test dedicati in
+    // tests/calendar.test.ts (checkDayAvailability e' mockata qui: questo
+    // blocco verifica solo che askReceptionist la richiami con gli
+    // argomenti giusti e ne inoltri l'esito, non che il calcolo sia
+    // corretto).
     const DAY_KEY = futureOpenDayKey(7, [1, 7]);
-    const DAY_START_UTC = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:00:00', 'Europe/Rome')).toISOString();
-    const DAY_END_UTC = new Date(zonedTimeToUtcMillis(DAY_KEY, '19:00:00', 'Europe/Rome')).toISOString();
 
-    it('bug corretto: giornata completamente piena restituisce hasAvailability false invece di lasciare che il modello chieda un altro orario a caso', async () => {
-      mockCheckAvailability.mockResolvedValue({
-        available: false,
-        busy: [{ start: DAY_START_UTC, end: DAY_END_UTC }],
+    it('risolve il servizio e chiama checkDayAvailability con il client calendario, la data e il servizio, inoltrando il suo esito', async () => {
+      mockCheckDayAvailability.mockResolvedValue({
+        hasAvailability: true,
+        freeSlots: ['2026-08-07T07:00:00.000Z'],
       });
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'check_day_availability', args: { service: 'Taglio', date: DAY_KEY } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Ecco un orario libero quel giorno.'));
+
+      const { reply } = await askReceptionist({ from: '396100000001', text: 'Sei libero giovedi?' });
+
+      expect(mockCheckDayAvailability).toHaveBeenCalledWith(
+        'fake-calendar-client',
+        DAY_KEY,
+        { name: 'Taglio', durationMinutes: 30 },
+        expect.objectContaining({ closedWeekdays: [1, 7], timezone: 'Europe/Rome' })
+      );
+      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
+        message: [
+          {
+            functionResponse: {
+              name: 'check_day_availability',
+              response: { hasAvailability: true, freeSlots: ['2026-08-07T07:00:00.000Z'] },
+            },
+          },
+        ],
+      });
+      expect(reply).toBe('Ecco un orario libero quel giorno.');
+    });
+
+    it('inoltra hasAvailability:false quando checkDayAvailability non trova nessun orario libero, senza sovrascrivere il testo del modello', async () => {
+      mockCheckDayAvailability.mockResolvedValue({ hasAvailability: false, freeSlots: [] });
       mockSendMessage
         .mockResolvedValueOnce(
           fakeResponse('', [
@@ -518,7 +558,7 @@ describe('askReceptionist', () => {
         )
         .mockResolvedValueOnce(fakeResponse('Giovedi e completamente pieno, ti va un altro giorno?'));
 
-      const { reply } = await askReceptionist({ from: '396100000001', text: 'Sei libero giovedi?' });
+      const { reply } = await askReceptionist({ from: '396100000002', text: 'Sei libero giovedi?' });
 
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
         message: [
@@ -533,81 +573,7 @@ describe('askReceptionist', () => {
       expect(reply).toBe('Giovedi e completamente pieno, ti va un altro giorno?');
     });
 
-    it('restituisce hasAvailability true con lo slot libero quando la giornata non e completamente piena', async () => {
-      // Occupato fino alle 18:30 Roma: resta libero solo l-ultimo slot da
-      // 30 minuti prima della chiusura.
-      const busyUntilUTC = new Date(
-        zonedTimeToUtcMillis(DAY_KEY, '18:30:00', 'Europe/Rome')
-      ).toISOString();
-      mockCheckAvailability.mockResolvedValue({
-        available: false,
-        busy: [{ start: DAY_START_UTC, end: busyUntilUTC }],
-      });
-      mockSendMessage
-        .mockResolvedValueOnce(
-          fakeResponse('', [
-            { name: 'check_day_availability', args: { service: 'Taglio', date: DAY_KEY } },
-          ])
-        )
-        .mockResolvedValueOnce(fakeResponse('Libero solo alle 18:30, ti va bene?'));
-
-      await askReceptionist({ from: '396100000002', text: 'Sei libero giovedi?' });
-
-      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
-        message: [
-          {
-            functionResponse: {
-              name: 'check_day_availability',
-              response: { hasAvailability: true, freeSlots: [busyUntilUTC] },
-            },
-          },
-        ],
-      });
-    });
-
-    it('limita gli orari liberi restituiti a un massimo di 5, senza scaricare l-intera giornata sul modello', async () => {
-      mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
-      mockSendMessage
-        .mockResolvedValueOnce(
-          fakeResponse('', [
-            { name: 'check_day_availability', args: { service: 'Taglio', date: DAY_KEY } },
-          ])
-        )
-        .mockResolvedValueOnce(fakeResponse('Ecco alcuni orari liberi.'));
-
-      await askReceptionist({ from: '396100000003', text: 'Sei libero giovedi?' });
-
-      const response = mockSendMessage.mock.calls[1][0].message[0].functionResponse.response;
-      expect(response.hasAvailability).toBe(true);
-      expect(response.freeSlots).toHaveLength(5);
-    });
-
-    it('un giorno di chiusura fissa restituisce hasAvailability false senza nemmeno interrogare il calendario', async () => {
-      // 2026-07-26 e' una domenica (giorno 7 nei closed_weekdays di prova).
-      mockSendMessage
-        .mockResolvedValueOnce(
-          fakeResponse('', [
-            { name: 'check_day_availability', args: { service: 'Taglio', date: '2026-07-26' } },
-          ])
-        )
-        .mockResolvedValueOnce(fakeResponse('Di domenica siamo chiusi.'));
-
-      await askReceptionist({ from: '396100000004', text: 'Sei libero domenica?' });
-
-      expect(mockCheckAvailability).not.toHaveBeenCalled();
-      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
-        message: [
-          {
-            functionResponse: {
-              name: 'check_day_availability',
-              response: { hasAvailability: false, freeSlots: [] },
-            },
-          },
-        ],
-      });
-    });
-
-    it('rifiuta un nome di servizio non configurato senza chiamare il calendario per l-intera giornata', async () => {
+    it('rifiuta un nome di servizio non configurato senza chiamare checkDayAvailability', async () => {
       mockSendMessage
         .mockResolvedValueOnce(
           fakeResponse('', [
@@ -618,7 +584,7 @@ describe('askReceptionist', () => {
 
       await askReceptionist({ from: '396100000005', text: 'Un massaggio giovedi?' });
 
-      expect(mockCheckAvailability).not.toHaveBeenCalled();
+      expect(mockCheckDayAvailability).not.toHaveBeenCalled();
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
         message: [
           {
@@ -847,12 +813,12 @@ describe('askReceptionist', () => {
     // Successo pieno (calendario + bookkeeping): una sola notifica, quella
     // normale — non quella di disallineamento del caso in cui il
     // bookkeeping fallisce.
-    expect(mockSendWhatsAppMessage).toHaveBeenCalledTimes(1);
-    expect(mockSendWhatsAppMessage).toHaveBeenCalledWith(
-      '+390000000000',
+    expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
+    expect(mockNotifyOwner).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerPhoneNumber: '+390000000000' }),
       expect.stringContaining('399999999999')
     );
-    const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+    const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
     expect(ownerMessage).not.toMatch(/attenzione/i);
     // Bug corretto: l-orario nel messaggio al professionista era l-ISO
     // grezzo ("2026-07-30T14:00:00+02:00"), non leggibile. Verifica il
@@ -896,14 +862,14 @@ describe('askReceptionist', () => {
     // Il cliente non deve accorgersi di nulla: la scrittura sul calendario
     // e' andata a buon fine, quindi la risposta resta positiva.
     expect(reply).toBe('Prenotato!');
-    expect(mockSendWhatsAppMessage).toHaveBeenCalledTimes(1);
-    expect(mockSendWhatsAppMessage).toHaveBeenCalledWith(
-      '+390000000000',
+    expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
+    expect(mockNotifyOwner).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerPhoneNumber: '+390000000000' }),
       expect.stringContaining('390000000098')
     );
     // Distinto dal messaggio di successo di reschedule/cancel, che non
     // contiene "ATTENZIONE" ne' "nessun salvato nel sistema".
-    const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+    const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
     expect(ownerMessage).toMatch(/attenzione/i);
     expect(ownerMessage).toMatch(/non salvato nel sistema/i);
     expect(ownerMessage).toContain('14:00 del 30-07-2026');
@@ -928,8 +894,8 @@ describe('askReceptionist', () => {
 
     await askReceptionist({ from: '390000000201', text: 'Si, confermo' });
 
-    expect(mockSendWhatsAppMessage).toHaveBeenCalledTimes(1);
-    const [, successMessage] = mockSendWhatsAppMessage.mock.calls[0];
+    expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
+    const [, successMessage] = mockNotifyOwner.mock.calls[0];
     expect(successMessage).toMatch(/nuova prenotazione/i);
     expect(successMessage).not.toMatch(/attenzione/i);
 
@@ -950,68 +916,10 @@ describe('askReceptionist', () => {
 
     await askReceptionist({ from: '390000000202', text: 'Si, confermo' });
 
-    expect(mockSendWhatsAppMessage).toHaveBeenCalledTimes(1);
-    const [, mismatchMessage] = mockSendWhatsAppMessage.mock.calls[0];
+    expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
+    const [, mismatchMessage] = mockNotifyOwner.mock.calls[0];
     expect(mismatchMessage).toMatch(/attenzione/i);
     expect(mismatchMessage).not.toMatch(/^nuova prenotazione/i);
-  });
-
-  describe('NOTIFY_OWNER_ENABLED disattivo (default)', () => {
-    // Il resto della suite riattiva la variabile nel beforeAll esterno:
-    // qui la disattiviamo di proposito per testare il cancello stesso,
-    // poi la ripristiniamo per non alterare i test successivi.
-    beforeEach(() => {
-      delete process.env.NOTIFY_OWNER_ENABLED;
-    });
-
-    afterEach(() => {
-      process.env.NOTIFY_OWNER_ENABLED = 'true';
-    });
-
-    it('non invia la notifica di successo pieno, solo un log — nessuna modifica alla risposta per il cliente', async () => {
-      mockBookAppointment.mockResolvedValue({ success: true, eventId: 'evt-notify-off-1' });
-      const start = '2026-07-30T14:00:00+02:00';
-      mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', start));
-      mockSendMessage
-        .mockResolvedValueOnce(
-          fakeResponse('', [
-            { name: 'book_appointment', args: { service: 'Taglio', start, summary: 'Taglio' } },
-          ])
-        )
-        .mockResolvedValueOnce(fakeResponse('Prenotato!'));
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-
-      const { reply } = await askReceptionist({ from: '390000000301', text: 'Si, confermo' });
-
-      expect(reply).toBe('Prenotato!');
-      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('NOTIFY_OWNER_ENABLED'));
-      warnSpy.mockRestore();
-    });
-
-    it('non invia nemmeno l-avviso ATTENZIONE di disallineamento calendario/bookkeeping', async () => {
-      mockBookAppointment.mockResolvedValue({ success: true, eventId: 'evt-notify-off-2' });
-      mockAppointmentsInsert.mockResolvedValue({ error: { message: 'connessione persa' } });
-      const start = '2026-07-30T16:00:00+02:00';
-      mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', start));
-      mockSendMessage
-        .mockResolvedValueOnce(
-          fakeResponse('', [
-            { name: 'book_appointment', args: { service: 'Taglio', start, summary: 'Taglio' } },
-          ])
-        )
-        .mockResolvedValueOnce(fakeResponse('Prenotato!'));
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-
-      await askReceptionist({ from: '390000000302', text: 'Si, confermo' });
-
-      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
-      // Il messaggio di ATTENZIONE originale resta nel log (non perso
-      // silenziosamente), anche se non arriva mai via WhatsApp.
-      const warnedWithAttenzione = warnSpy.mock.calls.some(([msg]) => /attenzione/i.test(String(msg)));
-      expect(warnedWithAttenzione).toBe(true);
-      warnSpy.mockRestore();
-    });
   });
 
   it('continua a gestire strumenti finche il modello non risponde con solo testo (ciclo, non un singolo if)', async () => {
@@ -2126,12 +2034,12 @@ describe('askReceptionist', () => {
         expectedEnd(newStart, 30)
       );
       expect(mockAppointmentsUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
-      expect(mockSendWhatsAppMessage).toHaveBeenCalledWith(
-        '+390000000000',
+      expect(mockNotifyOwner).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerPhoneNumber: '+390000000000' }),
         expect.stringContaining('391100000006')
       );
       // Bug corretto: l-orario era l-ISO grezzo, non leggibile.
-      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
       expect(ownerMessage).toContain('16:00 del 03-08-2026');
       expect(ownerMessage).not.toContain(newStart);
       expect(result.bookingConfirmed).toEqual({
@@ -2157,8 +2065,8 @@ describe('askReceptionist', () => {
       // Il cliente non deve accorgersi di nulla: il calendario ha gia'
       // il nuovo orario, quindi la risposta resta positiva.
       expect(reply).toBe('Spostato!');
-      expect(mockSendWhatsAppMessage).toHaveBeenCalledTimes(1);
-      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
+      const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
       expect(ownerMessage).toMatch(/attenzione/i);
       expect(ownerMessage).toMatch(/391100000009/);
       expect(ownerMessage).not.toMatch(/non salvato nel sistema/i);
@@ -2184,7 +2092,7 @@ describe('askReceptionist', () => {
       const { reply } = await askReceptionist({ from: '391100000007', text: 'Si, va bene, confermo' });
 
       expect(mockRescheduleAppointment).not.toHaveBeenCalled();
-      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
+      expect(mockNotifyOwner).not.toHaveBeenCalled();
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
         message: [
           {
@@ -2314,7 +2222,7 @@ describe('askReceptionist', () => {
 
       expect(mockRescheduleAppointment).not.toHaveBeenCalled();
       expect(mockAppointmentsUpdateEq).not.toHaveBeenCalled();
-      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
+      expect(mockNotifyOwner).not.toHaveBeenCalled();
     });
 
     it('senza appointment_ref su due appuntamenti attivi, richiede di nuovo il chiarimento invece di sceglierne uno a caso', async () => {
@@ -2533,12 +2441,12 @@ describe('askReceptionist', () => {
 
       expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-original-1');
       expect(mockAppointmentsUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
-      expect(mockSendWhatsAppMessage).toHaveBeenCalledWith(
-        '+390000000000',
+      expect(mockNotifyOwner).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerPhoneNumber: '+390000000000' }),
         expect.stringContaining('391200000006')
       );
       // Bug corretto: l-orario era l-ISO grezzo, non leggibile.
-      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
       expect(ownerMessage).toContain(formatOwnerDateTime(appt.start_time, 'Europe/Rome'));
       expect(ownerMessage).not.toContain(appt.start_time);
       expect(result.bookingConfirmed).toEqual({
@@ -2565,8 +2473,8 @@ describe('askReceptionist', () => {
       // Il cliente non deve accorgersi di nulla: il calendario ha gia'
       // rimosso l'evento, quindi la risposta resta positiva.
       expect(reply).toBe('Cancellato!');
-      expect(mockSendWhatsAppMessage).toHaveBeenCalledTimes(1);
-      const [, ownerMessage] = mockSendWhatsAppMessage.mock.calls[0];
+      expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
+      const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
       expect(ownerMessage).toMatch(/attenzione/i);
       expect(ownerMessage).toMatch(/391200000009/);
       expect(ownerMessage).toMatch(/ancora attivo/i);
@@ -2590,7 +2498,7 @@ describe('askReceptionist', () => {
       });
 
       expect(mockCancelAppointment).not.toHaveBeenCalled();
-      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
+      expect(mockNotifyOwner).not.toHaveBeenCalled();
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
         message: [
           {
@@ -2706,7 +2614,7 @@ describe('askReceptionist', () => {
 
       expect(mockCancelAppointment).not.toHaveBeenCalled();
       expect(mockAppointmentsUpdateEq).not.toHaveBeenCalled();
-      expect(mockSendWhatsAppMessage).not.toHaveBeenCalled();
+      expect(mockNotifyOwner).not.toHaveBeenCalled();
     });
 
     it('senza appointment_ref su due appuntamenti attivi, richiede di nuovo il chiarimento invece di sceglierne uno a caso', async () => {

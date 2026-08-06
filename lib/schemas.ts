@@ -137,16 +137,27 @@ export const webchatPhoneSchema = z
     message: 'Numero di telefono non valido',
   });
 
-// Stesso schema per registrazione e login: entrambe le password reali
-// arrivano comunque dalla registrazione (min 8 caratteri), un vincolo di
-// lunghezza in piu' sul login non avrebbe nulla da rifiutare che non sia
-// gia' impossibile a monte — un solo schema, non due quasi identici.
+// Login: numero + password. Il vincolo di lunghezza minima sulla password
+// non serve qui (arriva sempre gia' rispettato dalla registrazione), ma
+// non costa nulla in piu' da rifiutare — non e' quello a distinguere
+// questo schema da clientRegisterFormSchema sotto, e' l'assenza del nome.
 export const clientAuthFormSchema = z.object({
   phone: webchatPhoneSchema,
   password: z.string().min(8, 'La password deve avere almeno 8 caratteri'),
 });
 
 export type ClientAuthFormValues = z.infer<typeof clientAuthFormSchema>;
+
+// Registrazione: il nome e' un dato dell'account (chi sei), non della
+// singola prenotazione — va raccolto qui, in un unico form con numero e
+// password, non in un passo successivo del flusso di prenotazione.
+export const clientRegisterFormSchema = z.object({
+  phone: webchatPhoneSchema,
+  password: z.string().min(8, 'La password deve avere almeno 8 caratteri'),
+  name: z.string().trim().min(1, 'Il nome è obbligatorio'),
+});
+
+export type ClientRegisterFormValues = z.infer<typeof clientRegisterFormSchema>;
 
 export const webchatMessageSchema = z.object({
   phone: webchatPhoneSchema,

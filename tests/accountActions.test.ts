@@ -45,10 +45,14 @@ describe('registerClientAction', () => {
   it('su successo imposta il cookie di sessione e restituisce success:true', async () => {
     mockRegisterClient.mockResolvedValue({ success: true });
 
-    const result = await registerClientAction({ phone: '366 4571614', password: 'segreta123' });
+    const result = await registerClientAction({
+      phone: '366 4571614',
+      password: 'segreta123',
+      name: 'Simone Matera',
+    });
 
     expect(result).toEqual({ success: true });
-    expect(mockRegisterClient).toHaveBeenCalledWith('393664571614', 'segreta123');
+    expect(mockRegisterClient).toHaveBeenCalledWith('393664571614', 'segreta123', 'Simone Matera');
     expect(mockCreateClientSessionToken).toHaveBeenCalledWith('393664571614');
     expect(mockCookieSet).toHaveBeenCalledWith(
       'client_session',
@@ -63,7 +67,11 @@ describe('registerClientAction', () => {
       reason: 'Numero già registrato, prova ad accedere.',
     });
 
-    const result = await registerClientAction({ phone: '3664571614', password: 'segreta123' });
+    const result = await registerClientAction({
+      phone: '3664571614',
+      password: 'segreta123',
+      name: 'Simone Matera',
+    });
 
     expect(result).toEqual({ success: false, error: 'Numero già registrato, prova ad accedere.' });
     expect(mockCookieSet).not.toHaveBeenCalled();

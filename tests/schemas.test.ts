@@ -1,9 +1,43 @@
 import {
   assistantSettingsFormSchema,
   availabilityFormSchema,
+  clientRegisterFormSchema,
   normalizePhone,
   serviceFormSchema,
 } from '@/lib/schemas';
+
+describe('clientRegisterFormSchema', () => {
+  it('accetta nome, numero e password validi, normalizzando il numero', () => {
+    const result = clientRegisterFormSchema.safeParse({
+      name: 'Simone Matera',
+      phone: '366 4571614',
+      password: 'segreta123',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.phone).toBe('393664571614');
+  });
+
+  it('rifiuta un nome vuoto o solo spazi', () => {
+    const result = clientRegisterFormSchema.safeParse({
+      name: '   ',
+      phone: '3664571614',
+      password: 'segreta123',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rifiuta una password troppo corta', () => {
+    const result = clientRegisterFormSchema.safeParse({
+      name: 'Simone Matera',
+      phone: '3664571614',
+      password: 'corta',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
 
 describe('normalizePhone', () => {
   it('bug reale riprodotto: lo stesso numero scritto con o senza prefisso 39 normalizza alla stessa chiave', () => {

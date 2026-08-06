@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import type { ActionResult } from '@/app/actions';
 import { registerClient, verifyClientPassword } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, createClientSessionToken } from '@/lib/clientSession';
-import { clientAuthFormSchema } from '@/lib/schemas';
+import { clientAuthFormSchema, clientRegisterFormSchema } from '@/lib/schemas';
 
 const SESSION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 giorni
 
@@ -27,12 +27,12 @@ async function setClientSessionCookie(phone: string): Promise<void> {
 // in questo progetto). Il reindirizzamento dopo il successo lo fa il
 // componente client con router.push('/account').
 export async function registerClientAction(input: unknown): Promise<ActionResult> {
-  const parsed = clientAuthFormSchema.safeParse(input);
+  const parsed = clientRegisterFormSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0]?.message ?? 'Dati non validi.' };
   }
 
-  const result = await registerClient(parsed.data.phone, parsed.data.password);
+  const result = await registerClient(parsed.data.phone, parsed.data.password, parsed.data.name);
   if (!result.success) {
     return { success: false, error: result.reason };
   }

@@ -1,0 +1,102 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+
+const mockCookieGet = jest.fn();
+jest.mock('next/headers', () => ({
+  cookies: () => ({ get: mockCookieGet }),
+}));
+
+const mockVerifyClientSessionToken = jest.fn();
+jest.mock('@/lib/clientSession', () => ({
+  CLIENT_SESSION_COOKIE: 'client_session',
+  verifyClientSessionToken: (...args: unknown[]) => mockVerifyClientSessionToken(...args),
+}));
+
+const mockGetClientName = jest.fn();
+jest.mock('@/lib/clients', () => ({
+  getClientName: (...args: unknown[]) => mockGetClientName(...args),
+}));
+
+const mockGetBusiness = jest.fn();
+jest.mock('@/lib/businesses', () => ({
+  getBusiness: (...args: unknown[]) => mockGetBusiness(...args),
+}));
+
+const mockListServices = jest.fn();
+jest.mock('@/lib/services', () => ({
+  listServices: (...args: unknown[]) => mockListServices(...args),
+}));
+
+const mockRedirect = jest.fn();
+mockRedirect.mockImplementation((path: string) => {
+  throw new Error(`NEXT_REDIRECT:${path}`);
+});
+jest.mock('next/navigation', () => ({
+  redirect: (...args: unknown[]) => mockRedirect(...args),
+}));
+
+// BookingFlow ha i suoi test dedicati (tests/BookingFlow.test.tsx): qui
+// basta un doppio client per verificare che la pagina gli passi i dati
+// giusti, senza renderizzare davvero le tre schermate.
+jest.mock('@/app/account/prenota/BookingFlow', () => ({
+  __esModule: true,
+  default: (props: Record<string, unknown>) => (
+    <div data-testid="booking-flow">{JSON.stringify(props)}</div>
+  ),
+}));
+
+import PrenotaPage from '@/app/account/prenota/page';
+
+describe('PrenotaPage', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('senza una sessione valida reindirizza al login cliente', async () => {
+    mockCookieGet.mockReturnValue(undefined);
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    await expect(PrenotaPage()).rejects.toThrow('NEXT_REDIRECT:/account/login');
+
+    expect(mockGetBusiness).not.toHaveBeenCalled();
+  });
+
+  it('mostra un messaggio onesto se il salone non e raggiungibile', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue(null);
+
+    render(await PrenotaPage());
+
+    expect(screen.getByText(/non riesco a caricare la configurazione/i)).toBeInTheDocument();
+    expect(mockListServices).not.toHaveBeenCalled();
+  });
+
+  it('passa servizi, fuso orario, giorni di chiusura, giorno iniziale e nome a BookingFlow', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue({
+      id: 'biz-1',
+      timezone: 'Europe/Rome',
+      closedWeekdays: [1, 7],
+    });
+    mockListServices.mockResolvedValue([
+      { id: 'svc-1', name: 'Taglio', durationMinutes: 30, extraField: 'ignorato' },
+    ]);
+    mockGetClientName.mockResolvedValue('Mario Rossi');
+
+    render(await PrenotaPage());
+
+    const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
+    expect(payload).toEqual({
+      services: [{ id: 'svc-1', name: 'Taglio', durationMinutes: 30 }],
+      timezone: 'Europe/Rome',
+      closedWeekdays: [1, 7],
+      initialDayKey: expect.any(String),
+      clientName: 'Mario Rossi',
+    });
+  });
+});

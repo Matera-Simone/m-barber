@@ -80,3 +80,46 @@ export async function sendWhatsAppMessage(to: string, text: string) {
 
   return res.json();
 }
+
+// Cancello esplicito, non una condizione per esclusione: solo il valore
+// esatto 'true' riattiva l'invio reale, qualunque altro valore (assente,
+// vuoto, 'false', refuso) resta disattivato — whitelist, non blacklist
+// (principio 3 di CLAUDE.md), applicata qui all'invio invece che
+// all'autonomia dell'assistente. Pensato per essere riattivato cambiando
+// la variabile su Vercel, senza toccare codice.
+export function isNotifyOwnerEnabled(): boolean {
+  return process.env.NOTIFY_OWNER_ENABLED === 'true';
+}
+
+// Forma minimale di cui questa funzione ha bisogno (tipizzazione
+// strutturale, non un import di BusinessConfig/BusinessRecord): riusata
+// sia dal motore AI (lib/ai.ts) sia dalla prenotazione a bottoni in
+// /account, nessuno dei due deve conoscere l'altro.
+export interface NotifyOwnerBusiness {
+  ownerPhoneNumber: string | null;
+}
+
+/**
+ * Avvisa il professionista via WhatsApp di un evento (prenotazione,
+ * spostamento, cancellazione, o un disallineamento calendario/bookkeeping
+ * da verificare a mano) — mai un errore se le notifiche sono disattivate
+ * o se il numero non e' configurato, solo un log: il messaggio resta
+ * visibile nei log del server, non va perso silenziosamente (vedi
+ * CLAUDE.md, "Debiti noti").
+ */
+export async function notifyOwner(business: NotifyOwnerBusiness, message: string): Promise<void> {
+  if (!business.ownerPhoneNumber) return;
+
+  if (!isNotifyOwnerEnabled()) {
+    console.warn(
+      `Notifica al professionista non inviata (NOTIFY_OWNER_ENABLED disattivo): ${message}`
+    );
+    return;
+  }
+
+  try {
+    await sendWhatsAppMessage(business.ownerPhoneNumber, message);
+  } catch (err) {
+    console.error('Errore nell\'avvisare il professionista via WhatsApp:', err);
+  }
+}

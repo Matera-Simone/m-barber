@@ -32,9 +32,13 @@ import {
   cancelAppointment,
   checkAvailability,
   checkCalendarConnection,
+  checkDayAvailability,
   getGoogleCalendarUrl,
   rescheduleAppointment,
+  type AvailabilityBusinessConfig,
+  type AvailabilityService,
 } from '@/lib/calendar';
+import { zonedTimeToUtcMillis } from '@/lib/dateFormat';
 
 // Le funzioni sul percorso caldo ricevono ora il client gia' autenticato
 // (non lo costruiscono piu' da sole, vedi lib/calendar.ts): questo finto
@@ -397,5 +401,82 @@ describe('cancelAppointment', () => {
 
     expect(result).toEqual({ success: false, reason: expect.any(String) });
     expect(mockEventsGet).not.toHaveBeenCalled();
+  });
+});
+
+// Data relativa a "oggi" (7 giorni avanti, poi il primo non chiuso tra i
+// closed_weekdays di prova [1, 7] = lunedi e domenica), non una data
+// scritta a mano: zonedTimeToUtcMillis calcola da solo l'offset UTC
+// corretto per quella data specifica (CEST/CET). Sempre ben oltre
+// minNoticeHours, cosi' il preavviso non interferisce con questi test.
+function futureOpenDayKey(startOffsetDays: number, closedWeekdays: number[]): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + startOffsetDays);
+  while (true) {
+    const jsWeekday = date.getUTCDay();
+    const isoWeekday = jsWeekday === 0 ? 7 : jsWeekday;
+    if (!closedWeekdays.includes(isoWeekday)) break;
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+describe('checkDayAvailability', () => {
+  const CLOSED_WEEKDAYS = [1, 7];
+  const BUSINESS: AvailabilityBusinessConfig = {
+    opensAt: '09:00',
+    closesAt: '19:00',
+    breakStart: null,
+    breakEnd: null,
+    closedWeekdays: CLOSED_WEEKDAYS,
+    timezone: 'Europe/Rome',
+    slotGranularityMinutes: 30,
+    minNoticeHours: 5,
+  };
+  const SERVICE: AvailabilityService = { name: 'Taglio', durationMinutes: 30 };
+  const DAY_KEY = futureOpenDayKey(7, CLOSED_WEEKDAYS);
+  const DAY_START_UTC = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:00:00', 'Europe/Rome')).toISOString();
+  const DAY_END_UTC = new Date(zonedTimeToUtcMillis(DAY_KEY, '19:00:00', 'Europe/Rome')).toISOString();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('bug corretto: una giornata completamente piena restituisce hasAvailability false invece di uno slot a caso', async () => {
+    mockFreebusyQuery.mockResolvedValue({
+      data: { calendars: { primary: { busy: [{ start: DAY_START_UTC, end: DAY_END_UTC }] } } },
+    });
+
+    const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
+
+    expect(result).toEqual({ hasAvailability: false, freeSlots: [] });
+  });
+
+  it('restituisce lo slot libero rimasto quando la giornata e occupata fino a poco dalla chiusura', async () => {
+    const busyUntilUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '18:30:00', 'Europe/Rome')).toISOString();
+    mockFreebusyQuery.mockResolvedValue({
+      data: { calendars: { primary: { busy: [{ start: DAY_START_UTC, end: busyUntilUtc }] } } },
+    });
+
+    const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
+
+    expect(result).toEqual({ hasAvailability: true, freeSlots: [busyUntilUtc] });
+  });
+
+  it('limita gli slot liberi restituiti a un massimo di 5 su una giornata completamente libera', async () => {
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+
+    const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
+
+    expect(result.hasAvailability).toBe(true);
+    expect(result.freeSlots).toHaveLength(5);
+  });
+
+  it('un giorno di chiusura settimanale restituisce hasAvailability false senza nemmeno interrogare il calendario', async () => {
+    // 2026-07-26 e' una domenica (giorno 7 nei closed_weekdays di prova).
+    const result = await checkDayAvailability(fakeCalendar, '2026-07-26', SERVICE, BUSINESS);
+
+    expect(result).toEqual({ hasAvailability: false, freeSlots: [] });
+    expect(mockFreebusyQuery).not.toHaveBeenCalled();
   });
 });

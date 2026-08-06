@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { clientAuthFormSchema, type ClientAuthFormValues } from '@/lib/schemas';
+import { clientRegisterFormSchema, type ClientRegisterFormValues } from '@/lib/schemas';
 import { registerClientAction } from '../actions';
 
 // Stesse classi del login admin (app/login/page.tsx) e del gate telefono
@@ -28,11 +28,11 @@ export default function RegistratiPage() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<ClientAuthFormValues>({
-    resolver: zodResolver(clientAuthFormSchema),
+  } = useForm<ClientRegisterFormValues>({
+    resolver: zodResolver(clientRegisterFormSchema),
   });
 
-  const onSubmit = async (values: ClientAuthFormValues) => {
+  const onSubmit = async (values: ClientRegisterFormValues) => {
     setServerError(null);
     const result = await registerClientAction(values);
     if (!result.success) {
@@ -53,6 +53,20 @@ export default function RegistratiPage() {
       </p>
 
       <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-5">
+        <div>
+          <label htmlFor="name" className={labelClassName}>
+            Nome e cognome
+          </label>
+          <input
+            id="name"
+            type="text"
+            autoComplete="name"
+            {...register('name')}
+            className={inputClassName}
+          />
+          {errors.name && <p className={errorClassName}>{errors.name.message}</p>}
+        </div>
+
         <div>
           <label htmlFor="phone" className={labelClassName}>
             Numero di telefono

@@ -292,10 +292,15 @@ export function overlapsBreak(
   );
 }
 
-// Quanti orari liberi restituire al massimo: sia al modello (che deve solo
-// sapere che il giorno non e' pieno e vedere qualche alternativa
-// concreta, non l'intero elenco) sia alla schermata "Agenda del giorno"
-// della prenotazione a bottoni (una fila di card, non uno scroll infinito).
+// Default per il motore AI: deve solo sapere che il giorno non e' pieno e
+// vedere qualche alternativa concreta, non l'intero elenco (scaricarlo
+// tutto nel contesto della conversazione non aiuterebbe il cliente).
+// Bug reale corretto: la schermata "Agenda del giorno" della prenotazione
+// a bottoni (app/account/prenota) riusava questo stesso default e quindi
+// mostrava solo i primi 5 slot della mattina, mai il pomeriggio — quel
+// chiamante ora passa un tetto esplicito piu' alto (vedi sotto), perche'
+// la' il caso d'uso e' l'opposto: un'agenda a bottoni deve mostrare tutti
+// gli orari liberi della giornata, non un sottoinsieme.
 const MAX_DAY_AVAILABILITY_SLOTS = 5;
 
 /**
@@ -316,7 +321,8 @@ export async function checkDayAvailability(
   calendar: CalendarClient,
   dayKey: string,
   service: AvailabilityService,
-  business: AvailabilityBusinessConfig
+  business: AvailabilityBusinessConfig,
+  maxSlots: number = MAX_DAY_AVAILABILITY_SLOTS
 ): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
   const [year, month, day] = dayKey.split('-').map(Number);
   const jsWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
@@ -357,7 +363,7 @@ export async function checkDayAvailability(
     if (busyIntervals.some((b) => intervalsOverlap(slotStart, slotEnd, b.start, b.end))) continue;
 
     freeSlots.push(slotStartIso);
-    if (freeSlots.length >= MAX_DAY_AVAILABILITY_SLOTS) break;
+    if (freeSlots.length >= maxSlots) break;
   }
 
   return { hasAvailability: freeSlots.length > 0, freeSlots };

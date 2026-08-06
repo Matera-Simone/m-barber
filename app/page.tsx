@@ -20,7 +20,7 @@ import StatusBanner from './components/StatusBanner';
 export const dynamic = 'force-dynamic';
 
 const SECTION_CLASSNAME =
-  'rounded-2xl border border-hairline bg-white p-6 shadow-[0_1px_2px_rgba(31,35,40,0.04),0_10px_28px_-8px_rgba(31,35,40,0.14)] sm:p-8';
+  'rounded-2xl border border-hairline bg-surface p-6 shadow-[0_1px_2px_rgba(0,0,0,0.3),0_10px_28px_-8px_rgba(0,0,0,0.45)] sm:p-8';
 
 export default async function Home() {
   const business = await getBusiness();

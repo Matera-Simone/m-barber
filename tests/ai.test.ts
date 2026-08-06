@@ -1109,6 +1109,131 @@ describe('askReceptionist', () => {
     expect(reply).toBe('Ciao!');
   });
 
+  describe('function call parallele nella stessa risposta (bug corretto)', () => {
+    it('esegue tutte le function call della stessa risposta, non solo la prima, e ne rimanda le functionResponse insieme in un solo giro', async () => {
+      const start = '2026-07-30T14:00:00+02:00';
+      mockClientsMaybeSingle.mockResolvedValue({ data: null, error: null });
+      mockClientsUpsert.mockResolvedValue({ error: null });
+      mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'provide_client_name', args: { name: 'Mario Rossi' } },
+            { name: 'check_availability', args: { service: 'Taglio', start } },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Ti chiami Mario Rossi, ed e libero alle 14, confermi?'));
+
+      const { reply } = await askReceptionist({
+        from: '390000000401',
+        text: 'Sei libero giovedi alle 14? Mi chiamo Mario Rossi',
+      });
+
+      // Bug corretto: prima veniva eseguita solo la prima chiamata
+      // (provide_client_name), la seconda (check_availability) veniva
+      // scartata in silenzio — il calendario non veniva mai davvero
+      // consultato, in violazione dei principi 4 e 5 di CLAUDE.md.
+      expect(mockClientsUpsert).toHaveBeenCalled();
+      expect(mockCheckAvailability).toHaveBeenCalledWith(
+        'fake-calendar-client',
+        start,
+        expectedEnd(start, 30)
+      );
+      // Entrambe le functionResponse rimandate insieme in un solo
+      // sendMessage, nello stesso ordine delle function call originali —
+      // non un giro extra per ciascuna.
+      expect(mockSendMessage).toHaveBeenCalledTimes(2);
+      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
+        message: [
+          expect.objectContaining({
+            functionResponse: expect.objectContaining({ name: 'provide_client_name' }),
+          }),
+          expect.objectContaining({
+            functionResponse: expect.objectContaining({ name: 'check_availability' }),
+          }),
+        ],
+      });
+      expect(reply).toBe('Ti chiami Mario Rossi, ed e libero alle 14, confermi?');
+    });
+
+    it('bug corretto: quando provide_client_name e book_appointment arrivano nella stessa risposta, il nome aggiornato nello stesso giro sblocca subito la prenotazione', async () => {
+      const start = '2026-07-30T14:00:00+02:00';
+      // Cliente nuovo: nessun nome ancora salvato all'inizio del turno.
+      mockClientsMaybeSingle.mockResolvedValue({ data: null, error: null });
+      mockClientsUpsert.mockResolvedValue({ error: null });
+      mockBookAppointment.mockResolvedValue({ success: true, eventId: 'evt-parallel-1' });
+      mockAppointmentsInsert.mockResolvedValue({ error: null });
+      mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', start));
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'provide_client_name', args: { name: 'Mario Rossi' } },
+            {
+              name: 'book_appointment',
+              args: { service: 'Taglio', start, summary: 'Taglio - Mario Rossi' },
+            },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Prenotato!'));
+
+      const { reply } = await askReceptionist({
+        from: '390000000402',
+        text: 'Si, confermo, mi chiamo Mario Rossi',
+      });
+
+      // provide_client_name viene prima nell'ordine delle chiamate: il
+      // nome deve essere gia' disponibile quando si arriva a valutare
+      // book_appointment nello stesso giro, senza bisogno di un secondo
+      // scambio con il cliente.
+      expect(mockBookAppointment).toHaveBeenCalledWith(
+        'fake-calendar-client',
+        start,
+        expectedEnd(start, 30),
+        'Taglio - Mario Rossi',
+        expect.stringContaining('390000000402')
+      );
+      expect(mockAppointmentsInsert).toHaveBeenCalledWith(
+        expect.objectContaining({ client_name: 'Mario Rossi' })
+      );
+      expect(reply).toBe('Prenotato!');
+    });
+
+    it('uno strumento non riconosciuto nello stesso giro riceve un errore invece di far abbandonare in silenzio anche le altre chiamate gia eseguite', async () => {
+      const start = '2026-07-30T14:00:00+02:00';
+      mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
+      mockSendMessage
+        .mockResolvedValueOnce(
+          fakeResponse('', [
+            { name: 'check_availability', args: { service: 'Taglio', start } },
+            { name: 'strumento_fantasma', args: {} },
+          ])
+        )
+        .mockResolvedValueOnce(fakeResponse('Libero alle 14, confermi?'));
+
+      const { reply } = await askReceptionist({ from: '390000000403', text: 'Sei libero giovedi alle 14?' });
+
+      // La prima chiamata (reale, gia' eseguita) non va persa solo perche'
+      // la seconda non e' uno strumento riconosciuto: entrambe le
+      // functionResponse tornano insieme, non solo un giro interrotto a
+      // meta' senza risposta per nessuna delle due.
+      expect(mockCheckAvailability).toHaveBeenCalled();
+      expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
+        message: [
+          expect.objectContaining({
+            functionResponse: expect.objectContaining({ name: 'check_availability' }),
+          }),
+          expect.objectContaining({
+            functionResponse: expect.objectContaining({
+              name: 'strumento_fantasma',
+              response: { error: expect.stringContaining('strumento_fantasma') },
+            }),
+          }),
+        ],
+      });
+      expect(reply).toBe('Libero alle 14, confermi?');
+    });
+  });
+
   describe('cancello del nome cliente su book_appointment', () => {
     const start = '2026-07-30T14:00:00+02:00';
 

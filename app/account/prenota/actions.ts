@@ -64,7 +64,17 @@ export async function getDayAvailabilityAction(
   }
 
   const calendar = await loadAuthenticatedCalendar(business);
-  const result = await checkDayAvailability(calendar, dayKey, service, business);
+  // A differenza del motore conversazionale (che vuole solo qualche
+  // alternativa, non l'intero elenco — vedi il default in
+  // lib/calendar.ts), l'agenda a bottoni deve mostrare tutti gli orari
+  // liberi della giornata, mattina e pomeriggio: nessun tetto qui.
+  const result = await checkDayAvailability(
+    calendar,
+    dayKey,
+    service,
+    business,
+    Number.POSITIVE_INFINITY
+  );
   return { success: true, ...result };
 }
 

@@ -125,7 +125,8 @@ describe('getDayAvailabilityAction', () => {
       'fake-calendar-client',
       '2026-08-13',
       SERVICE,
-      BUSINESS
+      BUSINESS,
+      Number.POSITIVE_INFINITY
     );
     expect(result).toEqual({
       success: true,

@@ -463,13 +463,55 @@ describe('checkDayAvailability', () => {
     expect(result).toEqual({ hasAvailability: true, freeSlots: [busyUntilUtc] });
   });
 
-  it('limita gli slot liberi restituiti a un massimo di 5 su una giornata completamente libera', async () => {
+  it('limita gli slot liberi restituiti a un massimo di 5 per default (il caso del motore AI)', async () => {
     mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
 
     const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
 
     expect(result.hasAvailability).toBe(true);
     expect(result.freeSlots).toHaveLength(5);
+  });
+
+  it('bug corretto: con un tetto esplicito piu alto restituisce tutti gli slot della giornata, mattina e pomeriggio, non solo i primi 5 della mattina', async () => {
+    // Salone 09:00-19:00, servizio da 30 minuti, nessuna pausa: 20 slot
+    // possibili in totale. La schermata "Agenda del giorno" della
+    // prenotazione a bottoni passa Number.POSITIVE_INFINITY per vederli
+    // tutti (vedi app/account/prenota/actions.ts).
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+
+    const result = await checkDayAvailability(
+      fakeCalendar,
+      DAY_KEY,
+      SERVICE,
+      BUSINESS,
+      Number.POSITIVE_INFINITY
+    );
+
+    expect(result.freeSlots).toHaveLength(20);
+    // L'ultimo slot pomeridiano (18:30-19:00) deve essere incluso, non
+    // solo quelli della mattina.
+    const lastSlotUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '18:30:00', 'Europe/Rome')).toISOString();
+    expect(result.freeSlots).toContain(lastSlotUtc);
+  });
+
+  it('bug corretto: con un tetto esplicito piu alto esclude comunque la pausa pranzo dagli slot restituiti', async () => {
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+    const businessWithBreak = { ...BUSINESS, breakStart: '13:00', breakEnd: '15:00' };
+
+    const result = await checkDayAvailability(
+      fakeCalendar,
+      DAY_KEY,
+      SERVICE,
+      businessWithBreak,
+      Number.POSITIVE_INFINITY
+    );
+
+    const duringBreak = new Date(zonedTimeToUtcMillis(DAY_KEY, '13:30:00', 'Europe/Rome')).toISOString();
+    expect(result.freeSlots).not.toContain(duringBreak);
+    // 09:00-13:00 (8 slot) + 15:00-19:00 (8 slot) = 16, non 20: la pausa
+    // toglie esattamente i 4 slot da mezz'ora che ci sarebbero altrimenti
+    // stati tra le 13:00 e le 15:00.
+    expect(result.freeSlots).toHaveLength(16);
   });
 
   it('un giorno di chiusura settimanale restituisce hasAvailability false senza nemmeno interrogare il calendario', async () => {

@@ -342,28 +342,39 @@ assistant, riusando l'icona della PWA (nuova icona su `public/icon-192.png`/
 strumento di conversione SVG→PNG disponibile sul sistema — sostituisce
 quella precedente per entrambi i manifest, `/` e `/chat`).
 
-Bug reale trovato durante la verifica dal vivo di quanto sopra, non
-ancora corretto — richiede una correzione dedicata, non una patch veloce:
-quando Gemini restituisce piu' function call parallele nella stessa
-risposta (es. `provide_client_name` + `check_availability` insieme, cosa
-che il modello fa spesso quando un cliente nuovo fornisce il nome dopo
-aver chiesto un orario), il ciclo in `askReceptionist` esegue solo
-`result.functionCalls?.[0]` — la seconda chiamata viene scartata in
-silenzio, mai eseguita davvero. Il modello, credendo di averla gia'
-chiamata, al giro successivo ne inventa l'esito in prosa (es. testo
-letterale `"response:default_api:check_availability{available:true}"`
+Bug reale trovato durante la verifica dal vivo di quanto sopra, ora
+corretto: quando Gemini restituisce piu' function call parallele nella
+stessa risposta (es. `provide_client_name` + `check_availability`
+insieme, cosa che il modello fa spesso quando un cliente nuovo fornisce
+il nome dopo aver chiesto un orario), il ciclo in `askReceptionist`
+eseguiva solo `result.functionCalls?.[0]` — la seconda chiamata veniva
+scartata in silenzio, mai eseguita davvero. Il modello, credendo di
+averla gia' chiamata, al giro successivo ne inventava l'esito in prosa
+(es. testo letterale `"response:default_api:check_availability{available:true}"`
 mostrato al cliente) invece di leggere un risultato vero — piu' serio del
-solo testo malformato: in questo scenario il calendario non viene mai
+solo testo malformato: in quello scenario il calendario non veniva mai
 davvero consultato, in violazione dei principi 4 e 5. Riprodotto in modo
 deterministico con `scripts/debug-chat.ts` e logging temporaneo di
-`result.functionCalls`/`result.text` ad ogni giro (poi rimosso). La
-correzione va estesa a gestire tutte le function call di ogni risposta
-(non solo la prima), eseguite in ordine, con tutte le `functionResponse`
-rimandate insieme in un solo `chat.sendMessage` — preservando che
-`clientName` sia aggiornato subito se `provide_client_name` e' tra le
-chiamate del giro, che `isFirstToolCallThisTurn` resti vero per l'intero
-primo giro (non per singola chiamata), e che `MAX_TOOL_CALLS_PER_TURN`
-continui a contare chiamate singole, non giri.
+`result.functionCalls`/`result.text` ad ogni giro (poi rimosso).
+
+Il ciclo ora gestisce tutte le function call di ogni risposta (non solo
+la prima), eseguite in ordine, con tutte le `functionResponse` rimandate
+insieme in un solo `chat.sendMessage` per giro. `clientName` si aggiorna
+subito se `provide_client_name` e' tra le chiamate del giro (l'ordine
+delle chiamate nell'array e' rispettato, quindi una `book_appointment`
+successiva nello stesso giro vede gia' il nome appena fornito, invece di
+bloccarsi sul cancello). `isFirstToolCallThisTurn` resta vero per
+l'intero primo giro (si azzera una sola volta, dopo aver rimandato tutte
+le sue `functionResponse`), non per singola chiamata al suo interno.
+`MAX_TOOL_CALLS_PER_TURN` continua a contare chiamate singole, non giri:
+il tetto viene verificato solo prima di iniziare un nuovo giro, non a
+meta' di uno gia' avviato — un giro che lo supera viene comunque
+completato per intero (mai una `functionResponse` mancante per una
+chiamata gia' eseguita per davvero, che e' esattamente la classe di bug
+qui corretta). Uno strumento non riconosciuto nello stesso giro (non
+dovrebbe succedere: Gemini e' vincolato ai tool dichiarati) riceve ora un
+errore invece di interrompere il giro a meta' e perdere le
+`functionResponse` delle chiamate precedenti gia' eseguite.
 
 Prima autenticazione per i clienti finali (non il professionista):
 minimale, appoggiata sulla tabella `clients` gia' esistente, **non**

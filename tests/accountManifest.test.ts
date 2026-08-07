@@ -1,0 +1,22 @@
+import { GET } from '@/app/account/manifest.webmanifest/route';
+
+describe('GET /account/manifest.webmanifest', () => {
+  it('bug reale corretto: start_url e scope puntano a /account, non alla dashboard admin (/)', async () => {
+    const response = GET();
+    const body = await response.json();
+
+    expect(body.start_url).toBe('/account');
+    expect(body.scope).toBe('/account');
+  });
+
+  it('e installabile come PWA a schermo intero, con le stesse icone del resto del progetto', async () => {
+    const response = GET();
+    const body = await response.json();
+
+    expect(body.display).toBe('standalone');
+    expect(body.icons).toEqual([
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ]);
+  });
+});

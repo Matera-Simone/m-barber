@@ -43,7 +43,14 @@ function isPublicPath(pathname: string): boolean {
 // restano completamente separati, cookie diversi, nessun controllo in
 // comune.
 const CLIENT_AREA_PREFIX = '/account';
-const CLIENT_PUBLIC_PATHS = ['/account/login', '/account/registrati'];
+// /account/manifest.webmanifest deve restare raggiungibile senza sessione
+// per lo stesso motivo del manifest admin e delle icone PWA sopra: e' il
+// browser stesso a leggerlo per proporre l'installazione, anche da
+// /account/login prima che il cliente abbia mai fatto accesso. Bug reale
+// corretto: senza questa riga, la richiesta del manifest veniva
+// rediretta a /account/login (redirect, non un 404), impedendo
+// l'installazione della PWA proprio da quella pagina.
+const CLIENT_PUBLIC_PATHS = ['/account/login', '/account/registrati', '/account/manifest.webmanifest'];
 
 function isClientAreaPath(pathname: string): boolean {
   return pathname === CLIENT_AREA_PREFIX || pathname.startsWith(`${CLIENT_AREA_PREFIX}/`);

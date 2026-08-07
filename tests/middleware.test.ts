@@ -116,6 +116,12 @@ describe('middleware', () => {
       expect(res.headers.get('location')).toBeNull();
     });
 
+    it('bug reale corretto: non reindirizza il manifest PWA di /account senza sessione (altrimenti l-installazione fallirebbe anche da /account/login)', async () => {
+      const res = await middleware(makeRequest('/account/manifest.webmanifest'));
+
+      expect(res.headers.get('location')).toBeNull();
+    });
+
     it('lascia passare /account con un cookie di sessione cliente valido', async () => {
       mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
 

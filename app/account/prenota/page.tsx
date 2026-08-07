@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import AccountShell from '@/app/components/AccountShell';
 import { getBusiness } from '@/lib/businesses';
 import { getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
@@ -23,11 +24,13 @@ export default async function PrenotaPage() {
     // Principio 5: mai inventare. Senza il salone non sappiamo ne' i
     // servizi ne' gli orari: meglio dirlo che mostrare un flusso rotto.
     return (
-      <main className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center p-6 text-center">
-        <p className="text-sm text-ink/60">
-          Non riesco a caricare la configurazione del salone in questo momento. Riprova tra poco.
-        </p>
-      </main>
+      <AccountShell>
+        <main className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center p-6 text-center">
+          <p className="text-sm text-ink/60">
+            Non riesco a caricare la configurazione del salone in questo momento. Riprova tra poco.
+          </p>
+        </main>
+      </AccountShell>
     );
   }
 
@@ -37,20 +40,22 @@ export default async function PrenotaPage() {
   ]);
 
   return (
-    <BookingFlow
-      services={services.map((s) => ({
-        id: s.id,
-        name: s.name,
-        durationMinutes: s.durationMinutes,
-      }))}
-      timezone={business.timezone}
-      closedWeekdays={business.closedWeekdays}
-      // Calcolato qui (fuso del salone), non lasciato al client: il
-      // dispositivo del cliente potrebbe trovarsi in un fuso diverso da
-      // quello del salone, e "oggi" deve essere lo stesso concetto usato
-      // dal resto del sistema (checkDayAvailability, hasEnoughNotice).
-      initialDayKey={toDayKey(new Date(), business.timezone)}
-      clientName={clientName}
-    />
+    <AccountShell>
+      <BookingFlow
+        services={services.map((s) => ({
+          id: s.id,
+          name: s.name,
+          durationMinutes: s.durationMinutes,
+        }))}
+        timezone={business.timezone}
+        closedWeekdays={business.closedWeekdays}
+        // Calcolato qui (fuso del salone), non lasciato al client: il
+        // dispositivo del cliente potrebbe trovarsi in un fuso diverso da
+        // quello del salone, e "oggi" deve essere lo stesso concetto usato
+        // dal resto del sistema (checkDayAvailability, hasEnoughNotice).
+        initialDayKey={toDayKey(new Date(), business.timezone)}
+        clientName={clientName}
+      />
+    </AccountShell>
   );
 }

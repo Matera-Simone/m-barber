@@ -48,6 +48,16 @@ jest.mock('@/app/account/prenota/BookingFlow', () => ({
   ),
 }));
 
+// AccountShell (hamburger/drawer/chat) ha i suoi test dedicati
+// (tests/AccountShell.test.tsx): qui basta un doppio passthrough, cosi'
+// questi test restano concentrati su cosa PrenotaPage passa a BookingFlow,
+// non sugli interni della sidebar (che userebbe usePathname, non
+// disponibile in questo ambiente di test senza un router reale).
+jest.mock('@/app/components/AccountShell', () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
 import PrenotaPage from '@/app/account/prenota/page';
 
 describe('PrenotaPage', () => {

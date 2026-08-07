@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import ChatWidget from '@/app/components/ChatWidget';
-import { formatDayHeader } from '@/lib/dateFormat';
+import ServiceIllustration from '@/app/components/ServiceIllustration';
+import { formatDayHeader, formatTimeOnly } from '@/lib/dateFormat';
 import { confirmBookingAction, getDayAvailabilityAction } from './actions';
 
 interface ServiceOption {
@@ -51,15 +51,6 @@ function nextOpenDayKey(fromKey: string, direction: 1 | -1, closedWeekdays: numb
     candidate = addDaysToKey(candidate, direction);
   }
   return candidate;
-}
-
-function formatSlotTime(iso: string, timezone: string): string {
-  return new Intl.DateTimeFormat('it-IT', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date(iso));
 }
 
 const cardBaseClassName =
@@ -138,26 +129,22 @@ export default function BookingFlow({
 
   if (step === 'success' && successInfo) {
     return (
-      <>
-        <main className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center p-6 text-center">
-          <h1 className="font-heading text-2xl text-ink">Prenotato!</h1>
-          <p className="mt-3 text-sm text-ink/70">
-            {successInfo.service} — {successInfo.dateTime}
-          </p>
-          <Link
-            href="/account"
-            className="mt-8 w-full rounded-lg bg-moss px-4 py-2 text-center text-sm font-medium text-white transition-colors hover:bg-moss-hover"
-          >
-            Torna all&apos;account
-          </Link>
-        </main>
-        <ChatWidget />
-      </>
+      <main className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center p-6 text-center">
+        <h1 className="font-heading text-2xl text-ink">Prenotato!</h1>
+        <p className="mt-3 text-sm text-ink/70">
+          {successInfo.service} — {successInfo.dateTime}
+        </p>
+        <Link
+          href="/account"
+          className="mt-8 w-full rounded-lg bg-moss px-4 py-2 text-center text-sm font-medium text-white transition-colors hover:bg-moss-hover"
+        >
+          Torna all&apos;account
+        </Link>
+      </main>
     );
   }
 
   return (
-    <>
     <main className="mx-auto flex min-h-screen max-w-sm flex-col p-6">
       <header className="mb-6">
         <button
@@ -181,7 +168,7 @@ export default function BookingFlow({
               Nessun servizio configurato al momento: contatta il salone per prenotare.
             </p>
           ) : (
-            <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
               {services.map((service) => {
                 const selected = service.id === selectedServiceId;
                 return (
@@ -189,10 +176,17 @@ export default function BookingFlow({
                     key={service.id}
                     type="button"
                     onClick={() => setSelectedServiceId(service.id)}
-                    className={`${cardBaseClassName} ${selected ? cardSelectedClassName : cardIdleClassName}`}
+                    className={`flex flex-col overflow-hidden rounded-lg border bg-surface text-left text-ink transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2 ${
+                      selected ? 'border-rust ring-2 ring-rust/30' : 'border-hairline hover:border-rust/50'
+                    }`}
                   >
-                    <span className="block font-medium">{service.name}</span>
-                    <span className="block text-sm text-ink/60">{service.durationMinutes} minuti</span>
+                    <div className="aspect-square w-full overflow-hidden bg-paper">
+                      <ServiceIllustration name={service.name} />
+                    </div>
+                    <div className="p-3">
+                      <span className="block font-medium">{service.name}</span>
+                      <span className="block text-sm text-ink/60">{service.durationMinutes} minuti</span>
+                    </div>
                   </button>
                 );
               })}
@@ -254,7 +248,7 @@ export default function BookingFlow({
                     onClick={() => selectSlot(iso)}
                     className={`${cardBaseClassName} ${cardIdleClassName} text-center font-mono`}
                   >
-                    {formatSlotTime(iso, timezone)}
+                    {formatTimeOnly(iso, timezone)}
                   </button>
                 ))}
               </div>
@@ -268,7 +262,7 @@ export default function BookingFlow({
           <div className="rounded-lg border border-hairline bg-surface p-4">
             <p className="font-medium text-ink">{selectedService.name}</p>
             <p className="mt-1 text-sm text-ink/70">{formatDayHeader(dayKey, timezone)}</p>
-            <p className="mt-1 font-mono text-lg text-ink">{formatSlotTime(selectedSlot, timezone)}</p>
+            <p className="mt-1 font-mono text-lg text-ink">{formatTimeOnly(selectedSlot, timezone)}</p>
           </div>
 
           {confirmError && <p className="mt-4 text-sm text-brick">{confirmError}</p>}
@@ -284,7 +278,5 @@ export default function BookingFlow({
         </section>
       )}
     </main>
-    <ChatWidget />
-    </>
   );
 }

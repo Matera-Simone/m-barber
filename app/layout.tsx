@@ -2,7 +2,6 @@ import './globals.css';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Inter, JetBrains_Mono, Zilla_Slab } from 'next/font/google';
-import AnimatedBackground from './components/AnimatedBackground';
 
 const zillaSlab = Zilla_Slab({
   subsets: ['latin'],
@@ -46,10 +45,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="it" className={`${zillaSlab.variable} ${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="bg-paper font-sans text-ink antialiased">
-        <AnimatedBackground />
-        {children}
-      </body>
+      <body className="bg-paper font-sans text-ink antialiased">{children}</body>
     </html>
   );
 }

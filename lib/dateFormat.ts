@@ -105,6 +105,19 @@ export function formatOwnerDateTime(iso: string, timezone: string): string {
   return `${get('hour')}:${get('minute')} del ${get('day')}-${get('month')}-${get('year')}`;
 }
 
+// Solo l'orario ("11:00"), senza data: per le card degli slot/appuntamenti
+// dove la data e' gia' mostrata separatamente (agenda di prenotazione,
+// dashboard cliente) — estratta qui perche' entrambe ne avevano bisogno,
+// non duplicata in ciascun componente.
+export function formatTimeOnly(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat('it-IT', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
+}
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;

@@ -13,6 +13,14 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // pubblico rivolto ai clienti (QR in salone, link condiviso): non hanno
 // nulla a che fare con la dashboard del professionista, restano
 // raggiungibili senza sessione esattamente come il webhook WhatsApp.
+// /services (immagini delle illustrazioni servizio) e' sotto lo stesso
+// cancello per lo stesso motivo delle icone PWA: e' il browser stesso a
+// richiederle come risorsa statica, non un professionista autenticato —
+// e la sessione cliente (/account/*) e' comunque un cancello del tutto
+// separato da questo (vedi sotto), quindi senza questa whitelist il
+// caricamento fallirebbe anche per un cliente gia' loggato nell'area
+// account. Bug reale trovato dal vivo: senza questa riga, la richiesta
+// dell'immagine veniva rediretta a /login (redirect 307), non un 404.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
@@ -21,6 +29,7 @@ const PUBLIC_PATHS = [
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
+  '/services',
 ];
 
 function isPublicPath(pathname: string): boolean {

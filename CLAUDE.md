@@ -444,6 +444,31 @@ cliente, riquadro "vivo"), quella verifica live va eseguita con
 un'esplicita conferma dell'utente prima di creare un vero evento reale,
 non autonomamente.
 
+La schermata post-login (`/account`) e' ora una vera dashboard, non piu'
+solo un saluto: "Prossimo appuntamento" (card in evidenza, badge
+"Oggi"/"Domani" quando pertinente) e "Prenotazioni" (le altre
+prenotazioni future, card piu' semplici). Entrambe le sezioni leggono
+`findActiveAppointments` (`lib/appointments.ts`, ora esportata — stessa
+query gia' usata da reschedule/cancel per il motore AI, mai duplicata):
+ordina per `start_time` crescente, quindi il primo elemento e' sempre il
+prossimo appuntamento in ordine cronologico, non l'ultimo creato — una
+prenotazione appena completata dal flow a bottoni compare al suo posto
+nella lista quando si torna alla dashboard, non necessariamente in testa.
+Stato vuoto esplicito (bordo tratteggiato + CTA) quando non c'e' nessuna
+prenotazione futura.
+
+Navigazione spostata in un drawer (`app/components/AccountSidebar.tsx`,
+scorre da sinistra sopra un scrim, si chiude toccando lo scrim o una
+voce), aperto da un hamburger in una barra in alto condivisa tra
+dashboard e prenotazione (`app/components/AccountShell.tsx`, montato in
+entrambe le pagine — un solo posto dove vive questo guscio). La voce
+"Prenota tramite chat" e' l'unico ingresso alla chat Gemini imbottigliata
+in un overlay (`ChatWidget`, ora un componente controllato: niente piu'
+un floating action button proprio ne' uno stato interno, lo stato
+open/close vive in `AccountShell` — prima esisteva anche un FAB
+indipendente in `BookingFlow`, rimosso apposta per non avere due ingressi
+alla stessa cosa).
+
 ## Prossimi anelli, in ordine
 
 1. Whitelist esplicita e protocollo di escalation come logica vera,

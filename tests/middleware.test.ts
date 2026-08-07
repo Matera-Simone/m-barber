@@ -69,6 +69,14 @@ describe('middleware', () => {
     expect(res512.headers.get('location')).toBeNull();
   });
 
+  it('bug reale corretto: non reindirizza le immagini dei servizi (public/services/*) anche senza sessione', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+
+    const res = await middleware(makeRequest('/services/taglio.png'));
+
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('lascia passare un percorso protetto se autenticato', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
 

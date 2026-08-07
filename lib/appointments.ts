@@ -59,7 +59,11 @@ export async function insertAppointment(params: {
   return true;
 }
 
-async function findActiveAppointments(phoneNumber: string): Promise<AppointmentRecord[]> {
+// Esportata: riusata anche dalla dashboard cliente (/account) per
+// mostrare "Prossimo appuntamento" e la lista delle prenotazioni future
+// — stessa query, stesso ordinamento cronologico crescente, mai
+// duplicata tra il motore di reschedule/cancel e la UI.
+export async function findActiveAppointments(phoneNumber: string): Promise<AppointmentRecord[]> {
   const { data, error } = await supabase
     .from(APPOINTMENTS_TABLE)
     .select('id, service_name, duration_minutes, calendar_event_id, start_time')

@@ -50,7 +50,7 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
                 </div>
                 <button
                   type="submit"
-                  className="rounded-lg bg-rust px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
+                  className="rounded-lg bg-rust px-3.5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
                 >
                   Salva
                 </button>
@@ -58,7 +58,7 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
               <form action={deleteServiceAction.bind(null, service.id)}>
                 <button
                   type="submit"
-                  className="rounded-lg border border-brick px-3.5 py-1.5 text-sm font-medium text-brick transition-colors hover:bg-brick hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brick focus-visible:ring-offset-2"
+                  className="rounded-lg border border-brick px-3.5 py-2.5 text-sm font-medium text-brick transition-colors hover:bg-brick hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brick focus-visible:ring-offset-2"
                 >
                   Elimina
                 </button>
@@ -101,7 +101,7 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
         </div>
         <button
           type="submit"
-          className="rounded-lg bg-rust px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
+          className="rounded-lg bg-rust px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
         >
           Aggiungi
         </button>

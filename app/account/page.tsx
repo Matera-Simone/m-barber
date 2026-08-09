@@ -86,8 +86,8 @@ export default async function AccountPage() {
               <p className="text-xs font-medium uppercase tracking-wide text-ink/50">
                 Prossimo appuntamento
               </p>
-              <div className="mt-2 flex items-start justify-between gap-3 rounded-2xl border border-rust/30 bg-gradient-to-br from-rust/20 via-rust/10 to-transparent p-5">
-                <div>
+              <div className="mt-2 flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-rust/30 bg-gradient-to-br from-rust/20 via-rust/10 to-transparent p-5">
+                <div className="min-w-0">
                   {badge && (
                     <span className="inline-block rounded-full bg-rust px-2.5 py-0.5 text-xs font-medium text-white">
                       {badge}
@@ -114,7 +114,7 @@ export default async function AccountPage() {
                   {others.map((appointment) => (
                     <div
                       key={appointment.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-surface px-4 py-3"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-surface px-4 py-3"
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <span

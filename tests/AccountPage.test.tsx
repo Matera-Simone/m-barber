@@ -49,6 +49,18 @@ jest.mock('@/app/components/AccountShell', () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+// AppointmentCancelButton ha i suoi test dedicati (tests/AppointmentCancelButton.test.tsx):
+// qui basta un doppio con l'id visibile, cosi' questi test restano
+// concentrati sul contenuto della dashboard. Il vero componente importa
+// (transitivamente) lib/supabase, che senza le env var di Supabase
+// fallirebbe a costruirsi in questo ambiente di test.
+jest.mock('@/app/components/AppointmentCancelButton', () => ({
+  __esModule: true,
+  default: ({ appointmentId }: { appointmentId: string }) => (
+    <button type="button" aria-label={`Cancella prenotazione ${appointmentId}`} />
+  ),
+}));
+
 // AccountPage e' un Server Component async: e' semplicemente una funzione
 // che ritorna una Promise<JSX>, la si puo' awaitare direttamente e
 // renderizzare il risultato, senza bisogno delle macchinerie async di React.

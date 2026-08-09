@@ -3,11 +3,20 @@
  */
 import '@testing-library/jest-dom';
 import { act, render, screen } from '@testing-library/react';
-import RecentAppointments from '@/app/components/RecentAppointments';
 import type { RecentAppointmentItem } from '@/lib/recentAppointments';
 
 const TIMEZONE = 'Europe/Rome';
 const BUSINESS_ID = 'biz-1';
+
+// RecentAppointments monta AdminMarkCancelledButton, che importa
+// @/app/actions (Server Action) — quel modulo transita per lib/supabase
+// (service role key), che esplode in ambiente jsdom senza le env vars
+// reali. Mock minimale, non ci interessa qui cosa fa l'azione davvero.
+jest.mock('@/app/actions', () => ({
+  markAppointmentCancelledAction: jest.fn(() => Promise.resolve({ success: true })),
+}));
+
+import RecentAppointments from '@/app/components/RecentAppointments';
 
 function item(overrides: Partial<RecentAppointmentItem>): RecentAppointmentItem {
   const now = new Date().toISOString();
@@ -20,6 +29,7 @@ function item(overrides: Partial<RecentAppointmentItem>): RecentAppointmentItem 
     endTime: '2026-08-01T10:30:00+02:00',
     createdAt: now,
     updatedAt: now,
+    status: 'confirmed',
     ...overrides,
   };
 }
@@ -48,8 +58,7 @@ let queryResult: { data: unknown[] | null; error: { message: string } | null } =
 };
 const mockLimit = jest.fn(() => Promise.resolve(queryResult));
 const mockOrder = jest.fn(() => ({ limit: mockLimit }));
-const mockEqStatus = jest.fn(() => ({ order: mockOrder }));
-const mockEqBusiness = jest.fn(() => ({ eq: mockEqStatus }));
+const mockEqBusiness = jest.fn(() => ({ order: mockOrder }));
 const mockSelect = jest.fn(() => ({ eq: mockEqBusiness }));
 const mockFrom = jest.fn(() => ({ select: mockSelect }));
 
@@ -79,6 +88,7 @@ function supabaseRow(overrides: Partial<RecentAppointmentItem> = {}) {
     end_time: built.endTime,
     created_at: built.createdAt,
     updated_at: built.updatedAt,
+    status: built.status,
   };
 }
 
@@ -155,7 +165,6 @@ describe('RecentAppointments', () => {
     });
 
     expect(mockEqBusiness).toHaveBeenCalledWith('business_id', BUSINESS_ID);
-    expect(mockEqStatus).toHaveBeenCalledWith('status', 'confirmed');
     expect(mockLimit).toHaveBeenCalledWith(5);
 
     const newRow = screen.getByText('Luca Bianchi').closest('li');
@@ -234,5 +243,32 @@ describe('RecentAppointments', () => {
     );
 
     expect(screen.queryByText(/nuov/)).not.toBeInTheDocument();
+  });
+
+  it('mostra una riga cancellata con trattamento visivo distinto e senza il cestino admin', () => {
+    render(
+      <RecentAppointments
+        initialItems={[item({ id: 'appt-1', status: 'cancelled' })]}
+        timezone={TIMEZONE}
+        businessId={BUSINESS_ID}
+      />
+    );
+
+    expect(screen.getByText('Cancellato')).toBeInTheDocument();
+    expect(screen.getByText('Maria Rossi')).toHaveClass('line-through');
+    expect(screen.queryByLabelText('Segna come cancellata')).not.toBeInTheDocument();
+  });
+
+  it('mostra il cestino admin solo sulle righe ancora confermate', () => {
+    render(
+      <RecentAppointments
+        initialItems={[item({ id: 'appt-1', status: 'confirmed' })]}
+        timezone={TIMEZONE}
+        businessId={BUSINESS_ID}
+      />
+    );
+
+    expect(screen.getByLabelText('Segna come cancellata')).toBeInTheDocument();
+    expect(screen.queryByText('Cancellato')).not.toBeInTheDocument();
   });
 });

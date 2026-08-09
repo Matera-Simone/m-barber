@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import AdminMarkCancelledButton from '@/app/components/AdminMarkCancelledButton';
 import { formatLocalDateTime } from '@/lib/dateFormat';
 import {
   RECENT_APPOINTMENTS_COLUMNS,
@@ -37,7 +38,6 @@ async function fetchRecent(
     .from('appointments')
     .select(RECENT_APPOINTMENTS_COLUMNS)
     .eq('business_id', businessId)
-    .eq('status', 'confirmed')
     .order('updated_at', { ascending: false })
     .limit(RECENT_APPOINTMENTS_LIMIT);
 
@@ -51,16 +51,27 @@ async function fetchRecent(
 /**
  * Riquadro "vivo" della sezione Agenda: non e' un'agenda completa (quella
  * resta solo su Google Calendar, vedi CLAUDE.md), solo un flusso minimale
- * delle ultime RECENT_APPOINTMENTS_LIMIT righe toccate (create o spostate).
- * Deliberatamente NON un timer che chiede periodicamente "c'e' niente di
- * nuovo?" (prima versione, bug riprodotto piu' volte in sviluppo: il fetch
- * riusciva sempre, ma l'aggiornamento non si vedeva mai senza un refresh
- * manuale, causa non isolata con certezza): qui e' Supabase Realtime che
- * avvisa via websocket quando la tabella appointments cambia, e solo a
- * quel punto si ricarica la cima della lista — push, non polling.
+ * delle ultime RECENT_APPOINTMENTS_LIMIT righe toccate (create, spostate o
+ * cancellate). Deliberatamente NON un timer che chiede periodicamente
+ * "c'e' niente di nuovo?" (prima versione, bug riprodotto piu' volte in
+ * sviluppo: il fetch riusciva sempre, ma l'aggiornamento non si vedeva mai
+ * senza un refresh manuale, causa non isolata con certezza): qui e'
+ * Supabase Realtime che avvisa via websocket quando la tabella
+ * appointments cambia, e solo a quel punto si ricarica la cima della
+ * lista — push, non polling.
  * initialItems arriva dal render server-side (stessa query, service role):
  * il primo render e' identico a quello che il refetch avrebbe restituito
  * comunque, zero sfarfallio iniziale.
+ * Le righe cancellate restano visibili (nessun filtro per status, vedi
+ * lib/appointments.ts): questo riquadro e' "cosa e' appena successo", non
+ * un'agenda di sole prenotazioni valide — una cancellazione fatta dal
+ * cliente via /account deve restare visibile qui anche se il
+ * professionista non era davanti alla dashboard nel momento esatto (la
+ * notifica push e' il canale immediato, questo e' il fallback
+ * persistente). Il cestino su una riga confermata NON cancella nulla su
+ * Calendar: serve solo per correggere Supabase quando il professionista
+ * ha gia' cancellato l'evento direttamente su Calendar (vedi
+ * AdminMarkCancelledButton).
  */
 export default function RecentAppointments({
   initialItems,
@@ -180,37 +191,53 @@ export default function RecentAppointments({
       </div>
 
       {items.length === 0 ? (
-        <p className="mt-4 text-sm text-ink/50">Nessuna prenotazione confermata al momento.</p>
+        <p className="mt-4 text-sm text-ink/50">Nessuna prenotazione al momento.</p>
       ) : (
         <ul className="mt-4 space-y-2">
-          {items.map((item) => (
-            <li
-              key={item.id}
-              className={`flex items-center justify-between gap-3 rounded-lg border border-hairline px-3 py-2 text-sm ${
-                exitingIds.has(item.id)
-                  ? 'animate-row-exit'
-                  : enteringIds.has(item.id)
-                    ? 'animate-row-enter'
-                    : ''
-              }`}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                {isRecent(item) && (
+          {items.map((item) => {
+            const isCancelled = item.status === 'cancelled';
+            return (
+              <li
+                key={item.id}
+                className={`flex items-center justify-between gap-3 rounded-lg border border-hairline px-3 py-2 text-sm ${
+                  isCancelled ? 'bg-brick/5' : ''
+                } ${
+                  exitingIds.has(item.id)
+                    ? 'animate-row-exit'
+                    : enteringIds.has(item.id)
+                      ? 'animate-row-enter'
+                      : ''
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {!isCancelled && isRecent(item) && (
+                    <span
+                      className="h-2 w-2 flex-shrink-0 rounded-full bg-rust animate-pulse-dot"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {isCancelled && (
+                    <span className="h-2 w-2 flex-shrink-0 rounded-full bg-brick" aria-hidden="true" />
+                  )}
                   <span
-                    className="h-2 w-2 flex-shrink-0 rounded-full bg-rust animate-pulse-dot"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="truncate font-medium text-ink">
-                  {item.clientName ?? item.phoneNumber}
+                    className={`truncate font-medium ${isCancelled ? 'text-ink/40 line-through' : 'text-ink'}`}
+                  >
+                    {item.clientName ?? item.phoneNumber}
+                  </span>
+                  <span className="flex-shrink-0 text-ink/50">· {item.serviceName}</span>
+                  {isCancelled && (
+                    <span className="flex-shrink-0 rounded-full bg-brick/10 px-2 py-0.5 text-xs font-semibold text-brick">
+                      Cancellato
+                    </span>
+                  )}
                 </span>
-                <span className="flex-shrink-0 text-ink/50">· {item.serviceName}</span>
-              </span>
-              <span className="flex-shrink-0 text-ink/60">
-                {formatLocalDateTime(item.startTime, timezone)}
-              </span>
-            </li>
-          ))}
+                <span className="flex flex-shrink-0 items-center gap-2">
+                  <span className="text-ink/60">{formatLocalDateTime(item.startTime, timezone)}</span>
+                  {!isCancelled && <AdminMarkCancelledButton appointmentId={item.id} />}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

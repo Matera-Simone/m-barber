@@ -1,20 +1,25 @@
 const mockRegisterClient = jest.fn();
 const mockVerifyClientPassword = jest.fn();
+const mockGetClientName = jest.fn();
 jest.mock('@/lib/clients', () => ({
   registerClient: (...args: unknown[]) => mockRegisterClient(...args),
   verifyClientPassword: (...args: unknown[]) => mockVerifyClientPassword(...args),
+  getClientName: (...args: unknown[]) => mockGetClientName(...args),
 }));
 
 const mockCreateClientSessionToken = jest.fn();
+const mockVerifyClientSessionToken = jest.fn();
 jest.mock('@/lib/clientSession', () => ({
   CLIENT_SESSION_COOKIE: 'client_session',
   createClientSessionToken: (...args: unknown[]) => mockCreateClientSessionToken(...args),
+  verifyClientSessionToken: (...args: unknown[]) => mockVerifyClientSessionToken(...args),
 }));
 
+const mockCookieGet = jest.fn();
 const mockCookieSet = jest.fn();
 const mockCookieDelete = jest.fn();
 jest.mock('next/headers', () => ({
-  cookies: () => ({ set: mockCookieSet, delete: mockCookieDelete }),
+  cookies: () => ({ get: mockCookieGet, set: mockCookieSet, delete: mockCookieDelete }),
 }));
 
 // Stesso motivo di tests/loginActions.test.ts: redirect() lancia un errore
@@ -27,7 +32,47 @@ jest.mock('next/navigation', () => ({
   redirect: (...args: unknown[]) => mockRedirect(...args),
 }));
 
-import { loginClientAction, logoutClientAction, registerClientAction } from '@/app/account/actions';
+const mockFindActiveAppointments = jest.fn();
+const mockCancelAppointmentRecord = jest.fn();
+jest.mock('@/lib/appointments', () => ({
+  findActiveAppointments: (...args: unknown[]) => mockFindActiveAppointments(...args),
+  cancelAppointmentRecord: (...args: unknown[]) => mockCancelAppointmentRecord(...args),
+}));
+
+const mockGetBusiness = jest.fn();
+const mockUpdateGoogleTokenCache = jest.fn();
+jest.mock('@/lib/businesses', () => ({
+  getBusiness: (...args: unknown[]) => mockGetBusiness(...args),
+  updateGoogleTokenCache: (...args: unknown[]) => mockUpdateGoogleTokenCache(...args),
+}));
+
+const mockBuildCalendarClient = jest.fn((..._args: unknown[]) => 'fake-calendar-client');
+const mockCancelAppointment = jest.fn();
+jest.mock('@/lib/calendar', () => {
+  const { hasEnoughNotice } = jest.requireActual('@/lib/calendar');
+  return {
+    buildCalendarClient: (...args: unknown[]) => mockBuildCalendarClient(...args),
+    cancelAppointment: (...args: unknown[]) => mockCancelAppointment(...args),
+    hasEnoughNotice,
+  };
+});
+
+const mockGetAuthenticatedGoogleClient = jest.fn();
+jest.mock('@/lib/googleAuth', () => ({
+  getAuthenticatedGoogleClient: (...args: unknown[]) => mockGetAuthenticatedGoogleClient(...args),
+}));
+
+const mockNotifyOwnerPush = jest.fn();
+jest.mock('@/lib/webPush', () => ({
+  notifyOwnerPush: (...args: unknown[]) => mockNotifyOwnerPush(...args),
+}));
+
+import {
+  cancelClientAppointmentAction,
+  loginClientAction,
+  logoutClientAction,
+  registerClientAction,
+} from '@/app/account/actions';
 
 describe('registerClientAction', () => {
   beforeEach(() => {
@@ -119,5 +164,113 @@ describe('logoutClientAction', () => {
     await expect(logoutClientAction()).rejects.toThrow('NEXT_REDIRECT:/account/login');
 
     expect(mockCookieDelete).toHaveBeenCalledWith('client_session');
+  });
+});
+
+const BUSINESS = {
+  id: 'biz-1',
+  timezone: 'Europe/Rome',
+  minNoticeHours: 5,
+  googleAccessToken: 'cached-token',
+  googleAccessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+};
+
+function activeAppointment(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'appt-1',
+    serviceName: 'Taglio',
+    durationMinutes: 30,
+    calendarEventId: 'evt-1',
+    startTime: new Date(Date.now() + 48 * 3_600_000).toISOString(),
+    ...overrides,
+  };
+}
+
+describe('cancelClientAppointmentAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue(BUSINESS);
+    mockFindActiveAppointments.mockResolvedValue([activeAppointment()]);
+    mockGetAuthenticatedGoogleClient.mockResolvedValue({ client: 'fake-oauth-client' });
+    mockCancelAppointment.mockResolvedValue({ success: true });
+    mockCancelAppointmentRecord.mockResolvedValue(true);
+    mockGetClientName.mockResolvedValue('Simone Matera');
+  });
+
+  it('rifiuta senza una sessione cliente valida, senza toccare Calendar', async () => {
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await cancelClientAppointmentAction('appt-1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGetBusiness).not.toHaveBeenCalled();
+  });
+
+  it('risponde onestamente se il salone non e raggiungibile', async () => {
+    mockGetBusiness.mockResolvedValue(null);
+
+    const result = await cancelClientAppointmentAction('appt-1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+
+  it('bug da prevenire: un id che non appartiene a questo numero (o inesistente) risulta onestamente non trovato, nessuna cancellazione', async () => {
+    const result = await cancelClientAppointmentAction('appt-di-un-altro-cliente');
+
+    expect(result).toEqual({ success: false, error: 'Prenotazione non trovata.' });
+    expect(mockCancelAppointment).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta con meno del preavviso minimo, senza cancellare nulla', async () => {
+    mockFindActiveAppointments.mockResolvedValue([
+      activeAppointment({ startTime: new Date(Date.now() + 2 * 3_600_000).toISOString() }),
+    ]);
+
+    const result = await cancelClientAppointmentAction('appt-1');
+
+    expect(result.success).toBe(false);
+    expect(result.success === false && result.error).toMatch(/anticipo/i);
+    expect(mockCancelAppointment).not.toHaveBeenCalled();
+  });
+
+  it('cancella davvero su Calendar e Supabase, poi avvisa il professionista via push', async () => {
+    const result = await cancelClientAppointmentAction('appt-1');
+
+    expect(result).toEqual({ success: true });
+    expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-1');
+    expect(mockCancelAppointmentRecord).toHaveBeenCalledWith('appt-1');
+    expect(mockNotifyOwnerPush).toHaveBeenCalledWith(
+      'biz-1',
+      expect.objectContaining({
+        title: 'Prenotazione cancellata',
+        body: expect.stringContaining('Simone Matera'),
+      })
+    );
+  });
+
+  it('non cancella la riga su Supabase se la scrittura sul calendario fallisce, e non avvisa nessuno', async () => {
+    mockCancelAppointment.mockResolvedValue({ success: false, reason: 'errore tecnico' });
+
+    const result = await cancelClientAppointmentAction('appt-1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockCancelAppointmentRecord).not.toHaveBeenCalled();
+    expect(mockNotifyOwnerPush).not.toHaveBeenCalled();
+  });
+
+  it('se il calendario riesce ma il salvataggio Supabase fallisce, avvisa il professionista con un messaggio ATTENZIONE distinto, pur restituendo successo al cliente', async () => {
+    mockCancelAppointmentRecord.mockResolvedValue(false);
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await cancelClientAppointmentAction('appt-1');
+
+    expect(result).toEqual({ success: true });
+    expect(mockNotifyOwnerPush).toHaveBeenCalledWith(
+      'biz-1',
+      expect.objectContaining({ title: expect.stringContaining('ATTENZIONE') })
+    );
+    errorSpy.mockRestore();
   });
 });

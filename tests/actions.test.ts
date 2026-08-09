@@ -12,6 +12,11 @@ jest.mock('@/lib/businesses', () => ({
   updateAssistantSettings: (...args: unknown[]) => mockUpdateAssistantSettings(...args),
 }));
 
+const mockCancelAppointmentRecord = jest.fn();
+jest.mock('@/lib/appointments', () => ({
+  cancelAppointmentRecord: (...args: unknown[]) => mockCancelAppointmentRecord(...args),
+}));
+
 const mockCreateService = jest.fn();
 const mockUpdateService = jest.fn();
 const mockDeleteService = jest.fn();
@@ -21,9 +26,34 @@ jest.mock('@/lib/services', () => ({
   deleteService: (...args: unknown[]) => mockDeleteService(...args),
 }));
 
+const mockSaveSubscription = jest.fn();
+const mockRemoveSubscription = jest.fn();
+jest.mock('@/lib/pushSubscriptions', () => ({
+  saveSubscription: (...args: unknown[]) => mockSaveSubscription(...args),
+  removeSubscription: (...args: unknown[]) => mockRemoveSubscription(...args),
+  // Non jest.requireActual: il modulo reale importa anche ./supabase (per
+  // le altre funzioni), che fallirebbe a costruirsi senza le env var di
+  // Supabase in questo ambiente di test. Reimplementata qui identica,
+  // pura e senza dipendenze — la sua validazione ha comunque i suoi
+  // stessi test dedicati in tests/pushSubscriptions.test.ts.
+  parsePushSubscriptionJson: (json: unknown) => {
+    if (typeof json !== 'object' || json === null) return null;
+    const { endpoint, keys } = json as { endpoint?: unknown; keys?: unknown };
+    if (typeof endpoint !== 'string' || !endpoint) return null;
+    if (typeof keys !== 'object' || keys === null) return null;
+    const { p256dh, auth } = keys as { p256dh?: unknown; auth?: unknown };
+    if (typeof p256dh !== 'string' || !p256dh) return null;
+    if (typeof auth !== 'string' || !auth) return null;
+    return { endpoint, p256dh, auth };
+  },
+}));
+
 import {
   createServiceAction,
   deleteServiceAction,
+  markAppointmentCancelledAction,
+  subscribeToPushAction,
+  unsubscribeFromPushAction,
   updateAssistantSettingsAction,
   updateAvailabilityAction,
   updateServiceAction,
@@ -234,5 +264,98 @@ describe('deleteServiceAction', () => {
 
     expect(mockDeleteService).toHaveBeenCalledWith('s1');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
+  });
+});
+
+const VALID_PUSH_SUBSCRIPTION_JSON = {
+  endpoint: 'https://push.example.com/abc',
+  keys: { p256dh: 'p', auth: 'a' },
+};
+
+describe('subscribeToPushAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetBusiness.mockResolvedValue({ id: 'biz-1' });
+    mockSaveSubscription.mockResolvedValue(true);
+  });
+
+  it('rifiuta una subscription malformata senza toccare Supabase', async () => {
+    const result = await subscribeToPushAction({ endpoint: '' });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockSaveSubscription).not.toHaveBeenCalled();
+  });
+
+  it('salva la subscription valida collegata al business', async () => {
+    const result = await subscribeToPushAction(VALID_PUSH_SUBSCRIPTION_JSON);
+
+    expect(result).toEqual({ success: true });
+    expect(mockSaveSubscription).toHaveBeenCalledWith('biz-1', {
+      endpoint: 'https://push.example.com/abc',
+      p256dh: 'p',
+      auth: 'a',
+    });
+  });
+
+  it('risponde onestamente se la configurazione del salone non e raggiungibile', async () => {
+    mockGetBusiness.mockResolvedValue(null);
+
+    const result = await subscribeToPushAction(VALID_PUSH_SUBSCRIPTION_JSON);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockSaveSubscription).not.toHaveBeenCalled();
+  });
+
+  it('risponde onestamente se la scrittura su Supabase fallisce', async () => {
+    mockSaveSubscription.mockResolvedValue(false);
+
+    const result = await subscribeToPushAction(VALID_PUSH_SUBSCRIPTION_JSON);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+});
+
+describe('unsubscribeFromPushAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockRemoveSubscription.mockResolvedValue(true);
+  });
+
+  it('rimuove la subscription per endpoint', async () => {
+    const result = await unsubscribeFromPushAction('https://push.example.com/abc');
+
+    expect(result).toEqual({ success: true });
+    expect(mockRemoveSubscription).toHaveBeenCalledWith('https://push.example.com/abc');
+  });
+
+  it('risponde onestamente se la cancellazione su Supabase fallisce', async () => {
+    mockRemoveSubscription.mockResolvedValue(false);
+
+    const result = await unsubscribeFromPushAction('https://push.example.com/abc');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+});
+
+describe('markAppointmentCancelledAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCancelAppointmentRecord.mockResolvedValue(true);
+  });
+
+  it('segna solo la riga Supabase come cancelled e rivalida, nessuna chiamata a Calendar', async () => {
+    const result = await markAppointmentCancelledAction('appt-1');
+
+    expect(result).toEqual({ success: true });
+    expect(mockCancelAppointmentRecord).toHaveBeenCalledWith('appt-1');
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/');
+  });
+
+  it('risponde onestamente se la scrittura su Supabase fallisce', async () => {
+    mockCancelAppointmentRecord.mockResolvedValue(false);
+
+    const result = await markAppointmentCancelledAction('appt-1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
   });
 });

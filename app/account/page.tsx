@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import AccountShell from '@/app/components/AccountShell';
+import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
 import { findActiveAppointments } from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
 import { getClientName } from '@/lib/clients';
@@ -85,19 +86,22 @@ export default async function AccountPage() {
               <p className="text-xs font-medium uppercase tracking-wide text-ink/50">
                 Prossimo appuntamento
               </p>
-              <div className="mt-2 rounded-2xl border border-rust/30 bg-gradient-to-br from-rust/20 via-rust/10 to-transparent p-5">
-                {badge && (
-                  <span className="inline-block rounded-full bg-rust px-2.5 py-0.5 text-xs font-medium text-white">
-                    {badge}
-                  </span>
-                )}
-                <p className="mt-2 font-heading text-xl text-ink">{next.serviceName}</p>
-                <p className="mt-1 text-sm text-ink/70">
-                  {formatDayHeader(toDayKey(new Date(next.startTime), timezone), timezone)}
-                </p>
-                <p className="mt-1 font-mono text-lg text-ink">
-                  {formatTimeOnly(next.startTime, timezone)}
-                </p>
+              <div className="mt-2 flex items-start justify-between gap-3 rounded-2xl border border-rust/30 bg-gradient-to-br from-rust/20 via-rust/10 to-transparent p-5">
+                <div>
+                  {badge && (
+                    <span className="inline-block rounded-full bg-rust px-2.5 py-0.5 text-xs font-medium text-white">
+                      {badge}
+                    </span>
+                  )}
+                  <p className="mt-2 font-heading text-xl text-ink">{next.serviceName}</p>
+                  <p className="mt-1 text-sm text-ink/70">
+                    {formatDayHeader(toDayKey(new Date(next.startTime), timezone), timezone)}
+                  </p>
+                  <p className="mt-1 font-mono text-lg text-ink">
+                    {formatTimeOnly(next.startTime, timezone)}
+                  </p>
+                </div>
+                <AppointmentCancelButton appointmentId={next.id} />
               </div>
             </section>
 
@@ -110,18 +114,21 @@ export default async function AccountPage() {
                   {others.map((appointment) => (
                     <div
                       key={appointment.id}
-                      className="flex items-center justify-between rounded-lg border border-hairline bg-surface px-4 py-3"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-surface px-4 py-3"
                     >
-                      <div>
-                        <p className="text-sm font-medium text-ink">{appointment.serviceName}</p>
-                        <p className="font-mono text-xs text-ink/60">
-                          {formatLocalDateTime(appointment.startTime, timezone)}
-                        </p>
-                      </div>
-                      <span
-                        className="h-2 w-2 flex-shrink-0 rounded-full bg-moss"
-                        aria-hidden="true"
-                      />
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="h-2 w-2 flex-shrink-0 rounded-full bg-moss"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          <p className="text-sm font-medium text-ink">{appointment.serviceName}</p>
+                          <p className="font-mono text-xs text-ink/60">
+                            {formatLocalDateTime(appointment.startTime, timezone)}
+                          </p>
+                        </span>
+                      </span>
+                      <AppointmentCancelButton appointmentId={appointment.id} />
                     </div>
                   ))}
                 </div>

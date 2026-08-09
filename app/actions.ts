@@ -1,7 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { cancelAppointmentRecord } from '@/lib/appointments';
 import { getBusiness, updateAssistantSettings, updateAvailability } from '@/lib/businesses';
+import { parsePushSubscriptionJson, removeSubscription, saveSubscription } from '@/lib/pushSubscriptions';
 import { assistantSettingsFormSchema, availabilityFormSchema, serviceFormSchema } from '@/lib/schemas';
 import { createService, deleteService, updateService } from '@/lib/services';
 
@@ -98,4 +100,54 @@ export async function updateServiceAction(id: string, formData: FormData): Promi
 export async function deleteServiceAction(id: string): Promise<void> {
   await deleteService(id);
   revalidatePath('/');
+}
+
+// subscriptionJson arriva da PushSubscription.toJSON() nel browser: non
+// ci fidiamo della sua forma, la validiamo prima di salvarla (vedi
+// parsePushSubscriptionJson).
+export async function subscribeToPushAction(subscriptionJson: unknown): Promise<ActionResult> {
+  const subscription = parsePushSubscriptionJson(subscriptionJson);
+  if (!subscription) {
+    return { success: false, error: 'Iscrizione non valida.' };
+  }
+
+  const business = await getBusiness();
+  if (!business) {
+    return { success: false, error: 'Configurazione del salone non trovata.' };
+  }
+
+  const ok = await saveSubscription(business.id, subscription);
+  if (!ok) {
+    return { success: false, error: "Errore nel salvare l'iscrizione. Riprova." };
+  }
+  return { success: true };
+}
+
+export async function unsubscribeFromPushAction(endpoint: string): Promise<ActionResult> {
+  const ok = await removeSubscription(endpoint);
+  if (!ok) {
+    return { success: false, error: "Errore nel rimuovere l'iscrizione. Riprova." };
+  }
+  return { success: true };
+}
+
+/**
+ * Non una vera cancellazione: qui l'evento su Calendar e' gia' stato
+ * cancellato dal professionista stesso, direttamente, prima di questa
+ * azione — non c'e' nulla da cancellare su Calendar (a differenza di
+ * cancelClientAppointmentAction in app/account/actions.ts, che invece
+ * cancella davvero un appuntamento ancora valido). Questa corregge solo
+ * il bookkeeping di Supabase per farlo coincidere con la realta' gia'
+ * accaduta, e per lo stesso motivo non avvisa nessuno: e' il
+ * professionista stesso a confermare di aver gia' verificato la
+ * cancellazione su Calendar prima di premere il cestino (vedi il testo
+ * di conferma nell'interfaccia).
+ */
+export async function markAppointmentCancelledAction(id: string): Promise<ActionResult> {
+  const ok = await cancelAppointmentRecord(id);
+  if (!ok) {
+    return { success: false, error: 'Errore nel salvare, riprova.' };
+  }
+  revalidatePath('/');
+  return { success: true };
 }

@@ -11,7 +11,12 @@ jest.mock('@/lib/supabase', () => {
   // chiama .order() direttamente dopo il secondo .eq(); listRecentAppointments incatena
   // anche .limit() dopo .order() — stesso mockOrder, tre percorsi diversi a valle.
   const mockEqStatus = jest.fn(() => ({ gt: mockGt, order: mockOrder }));
-  const mockEqPhone = jest.fn(() => ({ eq: mockEqStatus }));
+  // .order qui accanto a .eq: listRecentAppointments non filtra piu' per
+  // status (bug corretto, vedi CLAUDE.md), quindi chiama .order()
+  // direttamente dopo il solo .eq('business_id', ...) — un livello prima
+  // di dove findActiveAppointments/listConfirmedAppointments incatenano
+  // il secondo .eq('status', ...).
+  const mockEqPhone = jest.fn(() => ({ eq: mockEqStatus, order: mockOrder }));
   const mockSelect = jest.fn(() => ({ eq: mockEqPhone }));
   const mockUpdateEq = jest.fn();
   const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
@@ -585,6 +590,7 @@ describe('listRecentAppointments', () => {
           end_time: '2026-08-01T10:30:00+02:00',
           created_at: '2026-07-30T09:00:00.000Z',
           updated_at: '2026-07-30T09:00:00.000Z',
+          status: 'confirmed',
         },
       ],
       error: null,
@@ -594,7 +600,7 @@ describe('listRecentAppointments', () => {
 
     expect(mockFrom).toHaveBeenCalledWith('appointments');
     expect(mockEqPhone).toHaveBeenCalledWith('business_id', 'biz-1');
-    expect(mockEqStatus).toHaveBeenCalledWith('status', 'confirmed');
+    expect(mockEqStatus).not.toHaveBeenCalled();
     expect(mockOrder).toHaveBeenCalledWith('updated_at', { ascending: false });
     expect(mockLimit).toHaveBeenCalledWith(5);
     expect(result).toEqual([
@@ -607,6 +613,7 @@ describe('listRecentAppointments', () => {
         endTime: '2026-08-01T10:30:00+02:00',
         createdAt: '2026-07-30T09:00:00.000Z',
         updatedAt: '2026-07-30T09:00:00.000Z',
+        status: 'confirmed',
       },
     ]);
   });

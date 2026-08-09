@@ -11,6 +11,7 @@ import { getSystemStatus } from '@/lib/systemStatus';
 import BusinessLoadError from './components/BusinessLoadError';
 import DashboardNav from './components/DashboardNav';
 import DuplicateWarning from './components/DuplicateWarning';
+import PushNotificationToggle from './components/PushNotificationToggle';
 import RecentAppointments from './components/RecentAppointments';
 import StatusBanner from './components/StatusBanner';
 
@@ -105,6 +106,7 @@ export default async function Home() {
           >
             Apri Google Calendar →
           </a>
+          <PushNotificationToggle />
           <DuplicateWarning
             count={duplicateDayKeys.length}
             dayKeys={duplicateDayKeys}

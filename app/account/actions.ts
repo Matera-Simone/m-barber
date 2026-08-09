@@ -3,9 +3,19 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ActionResult } from '@/app/actions';
-import { registerClient, verifyClientPassword } from '@/lib/clients';
-import { CLIENT_SESSION_COOKIE, createClientSessionToken } from '@/lib/clientSession';
+import { cancelAppointmentRecord, findActiveAppointments } from '@/lib/appointments';
+import { getBusiness, updateGoogleTokenCache, type BusinessRecord } from '@/lib/businesses';
+import { buildCalendarClient, cancelAppointment, hasEnoughNotice } from '@/lib/calendar';
+import { getClientName, registerClient, verifyClientPassword } from '@/lib/clients';
+import {
+  CLIENT_SESSION_COOKIE,
+  createClientSessionToken,
+  verifyClientSessionToken,
+} from '@/lib/clientSession';
+import { formatLocalDateTime } from '@/lib/dateFormat';
+import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { clientAuthFormSchema, clientRegisterFormSchema } from '@/lib/schemas';
+import { notifyOwnerPush } from '@/lib/webPush';
 
 const SESSION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 giorni
 
@@ -64,4 +74,95 @@ export async function loginClientAction(input: unknown): Promise<ActionResult> {
 export async function logoutClientAction(): Promise<void> {
   cookies().delete(CLIENT_SESSION_COOKIE);
   redirect('/account/login');
+}
+
+async function requireClientPhone(): Promise<string | null> {
+  const token = cookies().get(CLIENT_SESSION_COOKIE)?.value;
+  const session = token ? await verifyClientSessionToken(token) : null;
+  return session?.phone ?? null;
+}
+
+async function loadAuthenticatedCalendar(business: BusinessRecord) {
+  const { client, refreshedToken } = await getAuthenticatedGoogleClient({
+    accessToken: business.googleAccessToken,
+    expiresAt: business.googleAccessTokenExpiresAt,
+  });
+  if (refreshedToken) {
+    await updateGoogleTokenCache(business.id, refreshedToken.accessToken, refreshedToken.expiresAt);
+  }
+  return buildCalendarClient(client);
+}
+
+/**
+ * Cancellazione vera, non solo un ripensamento di bookkeeping (quella e'
+ * l'azione admin separata su RecentAppointments, che non tocca Calendar):
+ * stesso percorso whitelistato gia' usato da cancel_appointment via
+ * WhatsApp/chat (lib/ai.ts) — cancella l'evento reale su Calendar, poi la
+ * riga su Supabase, con lo stesso controllo di preavviso minimo. Nessuna
+ * notifica WhatsApp (disattivata in questa fase, vedi CLAUDE.md): il
+ * professionista viene avvisato via notifica push sul suo dispositivo.
+ *
+ * findActiveAppointments(phone) non solo trova l'appuntamento: verifica
+ * anche che appartenga davvero a questo cliente. Un appointmentId che
+ * non e' nella sua stessa lista (di un altro cliente, o inesistente)
+ * restituisce onestamente "non trovato", mai un'azione su dati di
+ * qualcun altro.
+ */
+export async function cancelClientAppointmentAction(appointmentId: string): Promise<ActionResult> {
+  const phone = await requireClientPhone();
+  if (!phone) {
+    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
+  }
+
+  const business = await getBusiness();
+  if (!business) {
+    return { success: false, error: 'Configurazione del salone non disponibile al momento.' };
+  }
+
+  const appointments = await findActiveAppointments(phone);
+  const appointment = appointments.find((a) => a.id === appointmentId);
+  if (!appointment) {
+    return { success: false, error: 'Prenotazione non trovata.' };
+  }
+
+  if (!hasEnoughNotice(appointment.startTime, business.minNoticeHours)) {
+    return {
+      success: false,
+      error: `Per cancellare con meno di ${business.minNoticeHours} ${business.minNoticeHours === 1 ? 'ora' : 'ore'} di anticipo, contatta direttamente il salone.`,
+    };
+  }
+
+  const calendar = await loadAuthenticatedCalendar(business);
+  const outcome = await cancelAppointment(calendar, appointment.calendarEventId);
+  if (!outcome.success) {
+    return { success: false, error: 'Non sono riuscito a cancellare, riprova.' };
+  }
+
+  const saved = await cancelAppointmentRecord(appointment.id);
+  const clientName = await getClientName(phone);
+  const label = clientName ?? `+${phone}`;
+  const when = formatLocalDateTime(appointment.startTime, business.timezone);
+
+  if (saved) {
+    await notifyOwnerPush(business.id, {
+      title: 'Prenotazione cancellata',
+      body: `${label} ha cancellato ${appointment.serviceName} del ${when}.`,
+      url: '/',
+    });
+  } else {
+    // Stesso disallineamento gia' gestito altrove nel progetto (vedi
+    // lib/ai.ts): l'evento e' stato davvero cancellato su Calendar, solo
+    // la riga non si e' aggiornata — segnalato in modo distinto, mai con
+    // lo stesso messaggio di successo pieno.
+    console.error(
+      `ATTENZIONE: evento Calendar ${appointment.calendarEventId} cancellato ma la riga appointments ${appointment.id} non si e' aggiornata.`
+    );
+    await notifyOwnerPush(business.id, {
+      title: 'ATTENZIONE: verifica su Calendar',
+      body: `${label} ha cancellato ${appointment.serviceName} del ${when}, ma non si e' aggiornato nel sistema di prenotazione: verificare a mano.`,
+      url: '/',
+    });
+  }
+
+  return { success: true };
 }

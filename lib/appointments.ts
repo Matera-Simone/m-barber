@@ -249,10 +249,17 @@ export async function listConfirmedAppointments(businessId: string): Promise<App
  * A differenza di listConfirmedAppointments (pensata per l'agenda, ordinata
  * per orario dell'appuntamento), questa serve al riquadro "cosa e' appena
  * successo" della dashboard: ordinata per updated_at decrescente, cosi' una
- * prenotazione appena creata o appena spostata sale sempre in cima,
- * indipendentemente da quando e' effettivamente l'appuntamento. Filtrata su
- * status='confirmed' come le altre viste dashboard: una cancellazione non
- * ha senso in una lista che si chiama "Prossimi appuntamenti".
+ * prenotazione appena creata, spostata o cancellata sale sempre in cima,
+ * indipendentemente da quando e' effettivamente l'appuntamento.
+ *
+ * Deliberatamente NON piu' filtrata su status='confirmed' (bug reale
+ * corretto): una cancellazione — dal cestino del cliente in /account o da
+ * quello dell'admin che corregge un disallineamento con Calendar — deve
+ * restare visibile qui, non sparire di scatto dalla lista senza lasciare
+ * traccia. Il pannello mostra la riga con un trattamento distinto
+ * (RecentAppointments.tsx) invece di nasconderla: altrimenti l'unico modo
+ * per il professionista di accorgersi di una cancellazione sarebbe avere
+ * la dashboard aperta nell'istante esatto in cui avviene.
  */
 export async function listRecentAppointments(
   businessId: string,
@@ -262,7 +269,6 @@ export async function listRecentAppointments(
     .from(APPOINTMENTS_TABLE)
     .select(RECENT_APPOINTMENTS_COLUMNS)
     .eq('business_id', businessId)
-    .eq('status', 'confirmed')
     .order('updated_at', { ascending: false })
     .limit(limit);
 

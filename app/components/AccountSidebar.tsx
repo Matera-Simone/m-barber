@@ -51,7 +51,7 @@ export default function AccountSidebar({ isOpen, onClose, onOpenChat }: AccountS
                   key={href}
                   href={href}
                   onClick={onClose}
-                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`flex items-center gap-2.5 rounded-lg px-3 py-3 text-sm font-medium transition-colors ${
                     isActive ? 'bg-rust/15 text-rust' : 'text-ink/80 hover:bg-hairline/40'
                   }`}
                 >
@@ -63,7 +63,7 @@ export default function AccountSidebar({ isOpen, onClose, onOpenChat }: AccountS
             <button
               type="button"
               onClick={onOpenChat}
-              className="flex w-full items-center gap-2.5 rounded-lg bg-moss/15 px-3 py-2 text-left text-sm font-medium text-moss transition-colors hover:bg-moss/25"
+              className="flex w-full items-center gap-2.5 rounded-lg bg-moss/15 px-3 py-3 text-left text-sm font-medium text-moss transition-colors hover:bg-moss/25"
             >
               <MessageCircle className="h-4 w-4 flex-shrink-0" />
               Prenota tramite chat
@@ -74,7 +74,7 @@ export default function AccountSidebar({ isOpen, onClose, onOpenChat }: AccountS
             <form action={logoutClientAction}>
               <button
                 type="submit"
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-ink/70 transition-colors hover:bg-hairline/40"
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-3 text-left text-sm font-medium text-ink/70 transition-colors hover:bg-hairline/40"
               >
                 <LogOut className="h-4 w-4 flex-shrink-0" />
                 Esci

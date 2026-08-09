@@ -24,7 +24,7 @@ export default function AccountShell({ children }: { children: ReactNode }) {
           type="button"
           onClick={() => setIsSidebarOpen(true)}
           aria-label="Apri il menu"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-ink transition-colors hover:bg-hairline/40"
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-ink transition-colors hover:bg-hairline/40"
         >
           <Menu className="h-5 w-5" />
         </button>

@@ -44,7 +44,7 @@ export default function AppointmentCancelButton({ appointmentId }: { appointment
           onClick={handleConfirm}
           disabled={status === 'busy'}
           aria-label="Confermo la cancellazione"
-          className="rounded-full bg-brick px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-brick-hover disabled:opacity-50"
+          className="rounded-full bg-brick px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brick-hover disabled:opacity-50"
         >
           {status === 'busy' ? '...' : 'Sì'}
         </button>
@@ -53,7 +53,7 @@ export default function AppointmentCancelButton({ appointmentId }: { appointment
           onClick={() => setStatus('idle')}
           disabled={status === 'busy'}
           aria-label="Annulla, non cancellare"
-          className="rounded-full border border-hairline px-2.5 py-1 text-xs text-ink/60 transition-colors hover:bg-hairline/40 disabled:opacity-50"
+          className="rounded-full border border-hairline px-3 py-2 text-xs text-ink/60 transition-colors hover:bg-hairline/40 disabled:opacity-50"
         >
           No
         </button>
@@ -67,9 +67,9 @@ export default function AppointmentCancelButton({ appointmentId }: { appointment
         type="button"
         onClick={() => setStatus('confirming')}
         aria-label="Cancella prenotazione"
-        className="flex h-7 w-7 items-center justify-center rounded-full text-ink/40 transition-colors hover:bg-brick/10 hover:text-brick"
+        className="flex h-10 w-10 items-center justify-center rounded-full text-ink/40 transition-colors hover:bg-brick/10 hover:text-brick"
       >
-        <Trash2 className="h-4 w-4" />
+        <Trash2 className="h-[18px] w-[18px]" />
       </button>
       {error && <p className="mt-1 max-w-[10rem] text-right text-xs text-brick">{error}</p>}
     </div>

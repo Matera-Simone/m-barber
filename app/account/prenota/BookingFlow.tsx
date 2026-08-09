@@ -153,7 +153,7 @@ export default function BookingFlow({
             if (step === 'day') setStep('service');
             else if (step === 'confirm') setStep('day');
           }}
-          className={`text-sm text-ink/60 hover:text-ink ${step === 'service' ? 'invisible' : ''}`}
+          className={`-ml-2 -mt-2 px-2 py-2.5 text-sm text-ink/60 hover:text-ink ${step === 'service' ? 'invisible' : ''}`}
         >
           ← Indietro
         </button>

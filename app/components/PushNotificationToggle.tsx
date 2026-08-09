@@ -135,7 +135,7 @@ export default function PushNotificationToggle() {
         type="button"
         onClick={handleSubscribe}
         disabled={status === 'busy'}
-        className="rounded-lg border border-hairline bg-paper px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-hairline/40 disabled:opacity-50"
+        className="rounded-lg border border-hairline bg-paper px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-hairline/40 disabled:opacity-50"
       >
         {status === 'busy' ? 'Attivo…' : 'Attiva notifiche su questo dispositivo'}
       </button>

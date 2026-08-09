@@ -238,14 +238,14 @@ export default function ChatPanel() {
                     <button
                       type="button"
                       onClick={() => sendMessage('Sì, confermo')}
-                      className="rounded-full bg-rust px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover"
+                      className="rounded-full bg-rust px-3.5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover"
                     >
                       Sì, confermo
                     </button>
                     <button
                       type="button"
                       onClick={() => sendMessage('No, altro orario')}
-                      className="rounded-full border border-hairline bg-paper px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-hairline/40"
+                      className="rounded-full border border-hairline bg-paper px-3.5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-hairline/40"
                     >
                       No, altro orario
                     </button>
@@ -285,15 +285,15 @@ export default function ChatPanel() {
           onChange={(e) => setInput(e.target.value)}
           disabled={sending}
           placeholder="Scrivi un messaggio…"
-          className={`${inputClassName} mt-0 pr-11`}
+          className={`${inputClassName} mt-0 pr-12`}
         />
         <button
           type="submit"
           disabled={sending || !input.trim()}
           aria-label="Invia"
-          className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-rust/10 text-ink transition-colors hover:bg-rust/20 disabled:opacity-30"
+          className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-rust/10 text-ink transition-colors hover:bg-rust/20 disabled:opacity-30"
         >
-          <Send className="h-4 w-4" />
+          <Send className="h-[18px] w-[18px]" />
         </button>
       </form>
     </div>

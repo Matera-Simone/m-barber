@@ -30,9 +30,9 @@ export default function ChatWidget({ isOpen, onClose }: ChatWidgetProps) {
           type="button"
           onClick={onClose}
           aria-label="Chiudi la chat"
-          className="flex h-7 w-7 items-center justify-center rounded-full text-ink/60 transition-colors hover:bg-hairline/40 hover:text-ink"
+          className="flex h-10 w-10 items-center justify-center rounded-full text-ink/60 transition-colors hover:bg-hairline/40 hover:text-ink"
         >
-          <X className="h-4 w-4" />
+          <X className="h-[18px] w-[18px]" />
         </button>
       </div>
       <div className="flex-1 overflow-hidden">

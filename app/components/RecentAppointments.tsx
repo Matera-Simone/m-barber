@@ -199,7 +199,7 @@ export default function RecentAppointments({
             return (
               <li
                 key={item.id}
-                className={`flex items-center justify-between gap-3 rounded-lg border border-hairline px-3 py-2 text-sm ${
+                className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-hairline px-3 py-2 text-sm ${
                   isCancelled ? 'bg-brick/5' : ''
                 } ${
                   exitingIds.has(item.id)
@@ -220,7 +220,7 @@ export default function RecentAppointments({
                     <span className="h-2 w-2 flex-shrink-0 rounded-full bg-brick" aria-hidden="true" />
                   )}
                   <span
-                    className={`truncate font-medium ${isCancelled ? 'text-ink/40 line-through' : 'text-ink'}`}
+                    className={`min-w-0 truncate font-medium ${isCancelled ? 'text-ink/40 line-through' : 'text-ink'}`}
                   >
                     {item.clientName ?? item.phoneNumber}
                   </span>

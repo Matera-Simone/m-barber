@@ -402,6 +402,24 @@ describe('cancelAppointment', () => {
     expect(result).toEqual({ success: false, reason: expect.any(String) });
     expect(mockEventsGet).not.toHaveBeenCalled();
   });
+
+  it('bug riprodotto: un evento gia\' cancellato a mano su Calendar (delete risponde 404) conta come successo, non come fallimento', async () => {
+    mockEventsDelete.mockRejectedValue({ status: 404, message: 'Not Found' });
+    mockEventsGet.mockRejectedValue({ status: 404, message: 'Not Found' });
+
+    const result = await cancelAppointment(fakeCalendar, 'evt-123');
+
+    expect(result).toEqual({ success: true });
+  });
+
+  it('bug riprodotto: un evento gia\' rimosso (delete risponde 410 Gone) conta anch\'esso come successo', async () => {
+    mockEventsDelete.mockRejectedValue({ response: { status: 410 }, message: 'Gone' });
+    mockEventsGet.mockRejectedValue({ status: 410, message: 'Gone' });
+
+    const result = await cancelAppointment(fakeCalendar, 'evt-123');
+
+    expect(result).toEqual({ success: true });
+  });
 });
 
 // Data relativa a "oggi" (7 giorni avanti, poi il primo non chiuso tra i

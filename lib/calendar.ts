@@ -215,8 +215,19 @@ export async function cancelAppointment(
   try {
     await calendar.events.delete({ calendarId, eventId });
   } catch (err) {
-    console.error('Errore nella cancellazione sul calendario:', err);
-    return { success: false, reason: 'Errore tecnico durante la cancellazione sul calendario.' };
+    const status =
+      (err as { status?: number; response?: { status?: number } })?.status ??
+      (err as { response?: { status?: number } })?.response?.status;
+    // 404/410: l'evento non esiste piu' sul calendario (es. cancellato a
+    // mano dal professionista prima che questa richiesta arrivasse) —
+    // lo stato desiderato (nessun evento) e' gia' vero, non e' un
+    // fallimento da segnalare al cliente (bug reale: un blind spot gia'
+    // documentato in CLAUDE.md, prenotazioni orfane cancellate solo su
+    // Calendar senza mai passare dal bot).
+    if (status !== 404 && status !== 410) {
+      console.error('Errore nella cancellazione sul calendario:', err);
+      return { success: false, reason: 'Errore tecnico durante la cancellazione sul calendario.' };
+    }
   }
 
   try {

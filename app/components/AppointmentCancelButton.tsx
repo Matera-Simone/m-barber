@@ -37,14 +37,14 @@ export default function AppointmentCancelButton({ appointmentId }: { appointment
 
   if (status === 'confirming' || status === 'busy') {
     return (
-      <div className="flex flex-shrink-0 items-center gap-1.5">
-        <span className="text-xs text-ink/60">Confermi?</span>
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        <span className="min-w-0 text-xs text-ink/60">Confermi?</span>
         <button
           type="button"
           onClick={handleConfirm}
           disabled={status === 'busy'}
           aria-label="Confermo la cancellazione"
-          className="rounded-full bg-brick px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brick-hover disabled:opacity-50"
+          className="flex-shrink-0 rounded-full bg-brick px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brick-hover disabled:opacity-50"
         >
           {status === 'busy' ? '...' : 'Sì'}
         </button>
@@ -53,7 +53,7 @@ export default function AppointmentCancelButton({ appointmentId }: { appointment
           onClick={() => setStatus('idle')}
           disabled={status === 'busy'}
           aria-label="Annulla, non cancellare"
-          className="rounded-full border border-hairline px-3 py-2 text-xs text-ink/60 transition-colors hover:bg-hairline/40 disabled:opacity-50"
+          className="flex-shrink-0 rounded-full border border-hairline px-3 py-2 text-xs text-ink/60 transition-colors hover:bg-hairline/40 disabled:opacity-50"
         >
           No
         </button>
@@ -67,7 +67,7 @@ export default function AppointmentCancelButton({ appointmentId }: { appointment
         type="button"
         onClick={() => setStatus('confirming')}
         aria-label="Cancella prenotazione"
-        className="flex h-10 w-10 items-center justify-center rounded-full text-ink/40 transition-colors hover:bg-brick/10 hover:text-brick"
+        className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-ink/40 transition-colors hover:bg-brick/10 hover:text-brick"
       >
         <Trash2 className="h-[18px] w-[18px]" />
       </button>

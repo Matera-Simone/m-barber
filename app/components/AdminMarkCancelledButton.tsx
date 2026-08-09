@@ -36,14 +36,14 @@ export default function AdminMarkCancelledButton({ appointmentId }: { appointmen
 
   if (status === 'confirming' || status === 'busy') {
     return (
-      <div className="flex flex-shrink-0 items-center gap-1.5">
-        <span className="text-xs text-ink/60">Già cancellato su Calendar?</span>
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        <span className="min-w-0 text-right text-xs text-ink/60">Già cancellato su Calendar?</span>
         <button
           type="button"
           onClick={handleConfirm}
           disabled={status === 'busy'}
           aria-label="Confermo, correggi la prenotazione"
-          className="rounded-full bg-brick px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brick-hover disabled:opacity-50"
+          className="flex-shrink-0 rounded-full bg-brick px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brick-hover disabled:opacity-50"
         >
           {status === 'busy' ? '...' : 'Sì'}
         </button>
@@ -52,7 +52,7 @@ export default function AdminMarkCancelledButton({ appointmentId }: { appointmen
           onClick={() => setStatus('idle')}
           disabled={status === 'busy'}
           aria-label="Annulla"
-          className="rounded-full border border-hairline px-3 py-2 text-xs text-ink/60 transition-colors hover:bg-hairline/40 disabled:opacity-50"
+          className="flex-shrink-0 rounded-full border border-hairline px-3 py-2 text-xs text-ink/60 transition-colors hover:bg-hairline/40 disabled:opacity-50"
         >
           No
         </button>
@@ -66,7 +66,7 @@ export default function AdminMarkCancelledButton({ appointmentId }: { appointmen
         type="button"
         onClick={() => setStatus('confirming')}
         aria-label="Segna come cancellata"
-        className="flex h-10 w-10 items-center justify-center rounded-full text-ink/40 transition-colors hover:bg-brick/10 hover:text-brick"
+        className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-ink/40 transition-colors hover:bg-brick/10 hover:text-brick"
       >
         <Trash2 className="h-[18px] w-[18px]" />
       </button>

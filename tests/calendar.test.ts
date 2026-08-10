@@ -539,4 +539,46 @@ describe('checkDayAvailability', () => {
     expect(result).toEqual({ hasAvailability: false, freeSlots: [] });
     expect(mockFreebusyQuery).not.toHaveBeenCalled();
   });
+
+  it('bug corretto: un appuntamento esistente che finisce fuori griglia lascia un buco reale che ora viene proposto', async () => {
+    // Appuntamento da 45 minuti alle 9:00 (occupa 9:00-9:45), griglia ogni
+    // 30 minuti, servizio richiesto da 30 minuti: la sola griglia
+    // proporrebbe 9:00 (occupato), 9:30 (si sovrapporrebbe, 9:30-10:00
+    // cade dentro l'appuntamento) e poi 10:00 - saltando le 9:45, un
+    // orario libero e valido perche' l'appuntamento e' finito. Candidato
+    // extra = istante di fine dell'appuntamento esistente (9:45), unito
+    // alla griglia normale.
+    const startUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:00:00', 'Europe/Rome')).toISOString();
+    const endUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:45:00', 'Europe/Rome')).toISOString();
+    mockFreebusyQuery.mockResolvedValue({
+      data: { calendars: { primary: { busy: [{ start: startUtc, end: endUtc }] } } },
+    });
+
+    const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
+
+    const nineFifteen = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:15:00', 'Europe/Rome')).toISOString();
+    const nineThirty = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:30:00', 'Europe/Rome')).toISOString();
+    const tenOClock = new Date(zonedTimeToUtcMillis(DAY_KEY, '10:00:00', 'Europe/Rome')).toISOString();
+    const tenThirty = new Date(zonedTimeToUtcMillis(DAY_KEY, '10:30:00', 'Europe/Rome')).toISOString();
+
+    expect(result.freeSlots).not.toContain(startUtc);
+    expect(result.freeSlots).not.toContain(nineThirty);
+    expect(result.freeSlots).not.toContain(nineFifteen);
+    expect(result.freeSlots.slice(0, 3)).toEqual([endUtc, tenOClock, tenThirty]);
+  });
+
+  it('bug corretto: se l-appuntamento esistente finisce esattamente su un orario di griglia, non compare duplicato', async () => {
+    // Appuntamento da 30 minuti alle 9:00 (occupa 9:00-9:30): l'istante di
+    // fine (9:30) coincide con un candidato di griglia gia' presente, non
+    // deve comparire due volte nel risultato.
+    const startUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:00:00', 'Europe/Rome')).toISOString();
+    const endUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:30:00', 'Europe/Rome')).toISOString();
+    mockFreebusyQuery.mockResolvedValue({
+      data: { calendars: { primary: { busy: [{ start: startUtc, end: endUtc }] } } },
+    });
+
+    const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
+
+    expect(result.freeSlots.filter((slot) => slot === endUtc)).toHaveLength(1);
+  });
 });

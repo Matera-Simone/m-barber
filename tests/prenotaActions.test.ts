@@ -47,8 +47,10 @@ jest.mock('@/lib/clients', () => ({
 }));
 
 const mockInsertAppointment = jest.fn();
+const mockHasActiveAppointmentOnDay = jest.fn();
 jest.mock('@/lib/appointments', () => ({
   insertAppointment: (...args: unknown[]) => mockInsertAppointment(...args),
+  hasActiveAppointmentOnDay: (...args: unknown[]) => mockHasActiveAppointmentOnDay(...args),
 }));
 
 const mockNotifyOwner = jest.fn();
@@ -85,6 +87,7 @@ beforeEach(() => {
   mockGetBusiness.mockResolvedValue(BUSINESS);
   mockListServices.mockResolvedValue([SERVICE]);
   mockGetAuthenticatedGoogleClient.mockResolvedValue({ client: 'fake-oauth-client' });
+  mockHasActiveAppointmentOnDay.mockResolvedValue(false);
 });
 
 describe('getDayAvailabilityAction', () => {
@@ -180,6 +183,17 @@ describe('confirmBookingAction', () => {
     const result = await confirmBookingAction('svc-1', FAR_FUTURE_START);
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockBookAppointment).not.toHaveBeenCalled();
+  });
+
+  it('bug corretto: rifiuta una seconda prenotazione lo stesso giorno per lo stesso cliente, senza nemmeno interrogare il calendario', async () => {
+    mockHasActiveAppointmentOnDay.mockResolvedValue(true);
+
+    const result = await confirmBookingAction('svc-1', FAR_FUTURE_START);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGetAuthenticatedGoogleClient).not.toHaveBeenCalled();
+    expect(mockCheckAvailability).not.toHaveBeenCalled();
     expect(mockBookAppointment).not.toHaveBeenCalled();
   });
 

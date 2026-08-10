@@ -47,6 +47,7 @@ import {
   cancelAppointmentRecord,
   findUniqueActiveAppointment,
   groupUpcomingAppointmentsByDay,
+  hasActiveAppointmentOnDay,
   insertAppointment,
   listConfirmedAppointments,
   listRecentAppointments,
@@ -430,6 +431,80 @@ describe('findUniqueActiveAppointment', () => {
         startTime: '2026-08-02T09:00:00+02:00',
       },
     });
+  });
+});
+
+describe('hasActiveAppointmentOnDay', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('restituisce true se il cliente ha gia un appuntamento attivo quel giorno, in qualunque orario', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-11T09:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await hasActiveAppointmentOnDay('391234567890', '2026-08-11', 'Europe/Rome');
+
+    expect(result).toBe(true);
+  });
+
+  it('restituisce false se gli appuntamenti attivi del cliente cadono su altri giorni', async () => {
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-12T09:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await hasActiveAppointmentOnDay('391234567890', '2026-08-11', 'Europe/Rome');
+
+    expect(result).toBe(false);
+  });
+
+  it('restituisce false se il cliente non ha nessun appuntamento attivo', async () => {
+    mockOrder.mockResolvedValue({ data: [], error: null });
+
+    const result = await hasActiveAppointmentOnDay('391234567890', '2026-08-11', 'Europe/Rome');
+
+    expect(result).toBe(false);
+  });
+
+  it('confronta il giorno nel fuso del salone, non sulla sola data UTC', async () => {
+    // 23:30 UTC dell'11 agosto e' gia' mezzanotte passata (00:30) del 12
+    // agosto a Roma (UTC+2 in agosto): il confronto deve usare il giorno
+    // locale, non la data UTC grezza.
+    mockOrder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-08-11T23:30:00Z',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await hasActiveAppointmentOnDay('391234567890', '2026-08-12', 'Europe/Rome');
+
+    expect(result).toBe(true);
   });
 });
 

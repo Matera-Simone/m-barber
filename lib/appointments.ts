@@ -86,6 +86,22 @@ export async function findActiveAppointments(phoneNumber: string): Promise<Appoi
   }));
 }
 
+// Regola del salone (non del motore): un cliente non puo' avere piu' di un
+// appuntamento attivo nello stesso giorno di calendario. Riusa
+// findActiveAppointments (stessa query gia' testata) invece di scrivere
+// un secondo filtro Supabase — un solo posto dove vive "quali sono gli
+// appuntamenti attivi di questo cliente". Il confronto e' sul giorno nel
+// fuso del salone (toDayKey), non sulla sola data UTC: un appuntamento
+// delle 23:30 UTC puo' cadere nel giorno successivo nel fuso locale.
+export async function hasActiveAppointmentOnDay(
+  phoneNumber: string,
+  dayKey: string,
+  timezone: string
+): Promise<boolean> {
+  const appointments = await findActiveAppointments(phoneNumber);
+  return appointments.some((a) => toDayKey(new Date(a.startTime), timezone) === dayKey);
+}
+
 export type AppointmentLookupResult =
   | { status: 'none' }
   | { status: 'ambiguous'; candidates: AppointmentRecord[] }

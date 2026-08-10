@@ -1,7 +1,7 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import { insertAppointment } from '@/lib/appointments';
+import { hasActiveAppointmentOnDay, insertAppointment } from '@/lib/appointments';
 import {
   addMinutesIso,
   buildCalendarClient,
@@ -13,7 +13,7 @@ import {
 import { getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 import { getBusiness, updateGoogleTokenCache, type BusinessRecord } from '@/lib/businesses';
-import { formatLocalDateTime, formatOwnerDateTime } from '@/lib/dateFormat';
+import { formatLocalDateTime, formatOwnerDateTime, toDayKey } from '@/lib/dateFormat';
 import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { listServices } from '@/lib/services';
 import { notifyOwner } from '@/lib/whatsapp';
@@ -106,6 +106,18 @@ export async function confirmBookingAction(
     return {
       success: false,
       error: `Serve almeno ${business.minNoticeHours} ${business.minNoticeHours === 1 ? 'ora' : 'ore'} di preavviso: scegli un altro orario.`,
+    };
+  }
+
+  // Regola del salone: un cliente non puo' avere piu' di un appuntamento
+  // attivo lo stesso giorno — stessa regola applicata da book_appointment
+  // nel motore AI (lib/ai.ts), un solo posto dove vive il controllo
+  // (hasActiveAppointmentOnDay in lib/appointments.ts).
+  const dayKey = toDayKey(new Date(startIso), business.timezone);
+  if (await hasActiveAppointmentOnDay(phone, dayKey, business.timezone)) {
+    return {
+      success: false,
+      error: 'Hai gia una prenotazione attiva per questo giorno: non e possibile prenotarne un altra lo stesso giorno.',
     };
   }
 

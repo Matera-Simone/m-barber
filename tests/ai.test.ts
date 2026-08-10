@@ -1798,6 +1798,49 @@ describe('askReceptionist', () => {
       expect(result.awaitingConfirmation).toBe(false);
     });
 
+    it('bug corretto: rifiuta la scrittura se lo slot e stato occupato nel frattempo, senza fidarsi ciecamente della proposta in sospeso', async () => {
+      // pendingProposal puo' avere fino a 30 minuti: in quella finestra
+      // qualcun altro puo' aver preso esattamente questo slot. Prima di
+      // questo fix, book_appointment scriveva senza mai riverificare.
+      mockCheckAvailability.mockResolvedValue({ available: false, busy: ['occupato nel frattempo'] });
+      mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', start, 2));
+      mockSendMessage.mockResolvedValueOnce(
+        fakeResponse('', [
+          { name: 'book_appointment', args: { service: 'Taglio', start, summary: 'Taglio - Mario' } },
+        ])
+      );
+
+      const result = await askReceptionist({ from: '390000000013', text: 'Va bene, confermo' });
+
+      expect(mockBookAppointment).not.toHaveBeenCalled();
+      expect(result.bookingConfirmed).toBeNull();
+    });
+
+    it('bug corretto: rifiuta una seconda prenotazione lo stesso giorno per lo stesso cliente, anche a un orario diverso', async () => {
+      // Bug reale riprodotto: lo stesso numero prenotava piu volte lo
+      // stesso giorno (anche a orari diversi tra loro) perche' nessun
+      // controllo lo impediva a livello di regola del salone.
+      mockAppointmentsOrder.mockResolvedValue({
+        data: [appointmentRow({ start_time: '2026-07-30T09:00:00+02:00' })],
+        error: null,
+      });
+      mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', start, 2));
+      mockSendMessage.mockResolvedValueOnce(
+        fakeResponse('', [
+          { name: 'book_appointment', args: { service: 'Taglio', start, summary: 'Taglio - Mario' } },
+        ])
+      );
+
+      const result = await askReceptionist({ from: '390000000013', text: 'Va bene, confermo' });
+
+      // Controllo economico (solo Supabase): non deve nemmeno arrivare a
+      // interrogare di nuovo il calendario per una prenotazione che va
+      // comunque rifiutata.
+      expect(mockCheckAvailability).not.toHaveBeenCalled();
+      expect(mockBookAppointment).not.toHaveBeenCalled();
+      expect(result.bookingConfirmed).toBeNull();
+    });
+
     it('check_availability libero imposta una proposta in sospeso, persistita su Supabase', async () => {
       mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
       mockSendMessage

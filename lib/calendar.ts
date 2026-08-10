@@ -359,14 +359,35 @@ export async function checkDayAvailability(
 
   const granularityMs = business.slotGranularityMinutes * 60_000;
   const durationMs = service.durationMinutes * 60_000;
-  const freeSlots: string[] = [];
 
+  // Candidati: la griglia fissa (ogni slotGranularityMinutes) UNITA a un
+  // candidato esatto per ogni appuntamento esistente — il suo istante di
+  // fine. Un appuntamento che finisce fuori griglia (es. un servizio da 45
+  // minuti che inizia in punto, su una griglia a 30) lascerebbe altrimenti
+  // un buco reale invisibile alla sola griglia: bug riprodotto con un
+  // appuntamento 9:00-9:45 su griglia a 30 minuti, dove le 9:45 (libere)
+  // non venivano mai proposte. Un Set unifica i due insiemi e scarta i
+  // duplicati esatti (es. un appuntamento che finisce esattamente su un
+  // orario di griglia).
+  const candidateMillis = new Set<number>();
   for (
     let slotStart = dayStartMillis;
     slotStart + durationMs <= dayEndMillis;
     slotStart += granularityMs
   ) {
+    candidateMillis.add(slotStart);
+  }
+  for (const b of busyIntervals) {
+    candidateMillis.add(b.end);
+  }
+
+  const freeSlots: string[] = [];
+  const sortedCandidates = Array.from(candidateMillis).sort((a, b) => a - b);
+
+  for (const slotStart of sortedCandidates) {
     const slotEnd = slotStart + durationMs;
+    if (slotEnd > dayEndMillis) continue;
+
     const slotStartIso = new Date(slotStart).toISOString();
 
     if (!hasEnoughNotice(slotStartIso, business.minNoticeHours)) continue;

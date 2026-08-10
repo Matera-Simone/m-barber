@@ -19,6 +19,11 @@ jest.mock('@/lib/appointmentEvents', () => ({
   listRecentAppointmentEvents: (...args: unknown[]) => mockListRecentAppointmentEvents(...args),
 }));
 
+const mockListConfirmedAppointments = jest.fn();
+jest.mock('@/lib/appointments', () => ({
+  listConfirmedAppointments: (...args: unknown[]) => mockListConfirmedAppointments(...args),
+}));
+
 import { askAdminReport } from '@/lib/adminReport';
 
 const { mockSendMessage, mockChatsCreate } = jest.requireMock('@google/genai').__mocks;
@@ -29,6 +34,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockGetBusiness.mockResolvedValue(BUSINESS);
   mockListRecentAppointmentEvents.mockResolvedValue([]);
+  mockListConfirmedAppointments.mockResolvedValue([]);
 });
 
 describe('askAdminReport', () => {
@@ -106,6 +112,32 @@ describe('askAdminReport', () => {
     const createArgs = mockChatsCreate.mock.calls[0][0];
     expect(createArgs.config.systemInstruction).toContain('orario_precedente');
     expect(createArgs.config.systemInstruction).toContain('area riservata');
+  });
+
+  it('bug corretto: include le prenotazioni attuali nel prompt, non solo lo storico degli eventi', async () => {
+    // Bug reale riprodotto: una domanda su una prenotazione esistente ma
+    // creata prima che il log eventi esistesse ("c'e' una prenotazione
+    // domani?") veniva rifiutata perche' il motore vedeva solo lo storico
+    // (vuoto), mai lo stato attuale delle prenotazioni.
+    mockListConfirmedAppointments.mockResolvedValue([
+      {
+        id: 'appt-1',
+        serviceName: 'Shampoo e Taglio',
+        phoneNumber: '391234567890',
+        clientName: 'Mario Rossi',
+        startTime: '2026-08-11T10:30:00.000Z',
+        endTime: '2026-08-11T11:00:00.000Z',
+      },
+    ]);
+    mockSendMessage.mockResolvedValue({ text: 'Sì, Mario Rossi ha uno Shampoo e Taglio domani.' });
+
+    const result = await askAdminReport([], 'c-e una prenotazione domani?');
+
+    expect(result).toBe('Sì, Mario Rossi ha uno Shampoo e Taglio domani.');
+    const createArgs = mockChatsCreate.mock.calls[0][0];
+    expect(createArgs.config.systemInstruction).toContain('Mario Rossi');
+    expect(createArgs.config.systemInstruction).toContain('Shampoo e Taglio');
+    expect(createArgs.config.systemInstruction).toContain('prenotazioni attuali');
   });
 
   it('passa la cronologia della conversazione a chats.create, mappata nel formato Content', async () => {

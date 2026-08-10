@@ -1,4 +1,5 @@
 import { Content, GoogleGenAI } from '@google/genai';
+import { listConfirmedAppointments, type AppointmentListItem } from './appointments';
 import { listRecentAppointmentEvents, type AppointmentEventRecord } from './appointmentEvents';
 import { getBusiness } from './businesses';
 import { formatOwnerDateTime } from './dateFormat';
@@ -39,32 +40,56 @@ function describeEvent(event: AppointmentEventRecord, timezone: string): Record<
   return description;
 }
 
-function buildSystemInstruction(events: AppointmentEventRecord[], timezone: string): string {
+function describeAppointment(
+  appointment: AppointmentListItem,
+  timezone: string
+): Record<string, unknown> {
+  return {
+    chi: appointment.clientName ?? `numero +${appointment.phoneNumber}`,
+    servizio: appointment.serviceName,
+    orario: formatOwnerDateTime(appointment.startTime, timezone),
+  };
+}
+
+function buildSystemInstruction(
+  appointments: AppointmentListItem[],
+  events: AppointmentEventRecord[],
+  timezone: string
+): string {
+  const appointmentsForPrompt = appointments.map((a) => describeAppointment(a, timezone));
   const eventsForPrompt = events.map((e) => describeEvent(e, timezone));
 
-  return `Sei un assistente che aiuta il professionista di un salone a consultare lo storico
-delle prenotazioni (chi ha prenotato, spostato o cancellato cosa, e quando,
-e tramite quale canale). Non sei il receptionist che parla con i clienti:
-qui parli solo con il professionista, in italiano, in modo diretto e
-sintetico.
+  return `Sei un assistente che aiuta il professionista di un salone a consultare le sue
+prenotazioni: sia lo stato attuale (chi ha un appuntamento, quando) sia lo
+storico di chi ha prenotato, spostato o cancellato cosa, e tramite quale
+canale. Non sei il receptionist che parla con i clienti: qui parli solo
+con il professionista, in italiano, in modo diretto e sintetico.
 
 Regole:
-- Rispondi SOLO in base all'elenco di eventi qui sotto. Non inventare mai
-  nomi, orari o dettagli che non ci sono.
+- Rispondi SOLO in base ai due elenchi qui sotto. Non inventare mai nomi,
+  orari o dettagli che non ci sono.
+- Il primo elenco ("prenotazioni attuali") e' lo stato di oggi: usalo per
+  domande tipo "c'e' una prenotazione domani?" o "chi viene questa
+  settimana?". Include anche appuntamenti gia' passati, non solo futuri.
+- Il secondo elenco ("eventi recenti") e' lo storico di chi ha fatto
+  cosa e quando: usalo per domande tipo "chi ha cancellato ieri?" o
+  "chi ha spostato l'appuntamento delle 10?". E' popolato solo da quando
+  questa funzione e' stata attivata: un'azione fatta prima di allora non
+  ci sara', anche se la prenotazione stessa compare nel primo elenco.
 - Se la domanda riguarda un periodo o un dettaglio che non e' coperto da
-  questo elenco (es. troppo indietro nel tempo), dillo onestamente invece
-  di rispondere comunque.
-- L'elenco e' ordinato dal piu' recente al meno recente, fino a un
-  massimo di eventi conservati: se sembra che manchi qualcosa di molto
-  vecchio, potrebbe semplicemente essere fuori da questo tetto.
-- "tramite" indica come e' arrivata l'azione: chat/WhatsApp o area
-  cliente sono azioni fatte davvero dal cliente; "corretto dal
+  nessuno dei due elenchi, dillo onestamente invece di rispondere
+  comunque.
+- Negli eventi, "tramite" indica come e' arrivata l'azione: chat/WhatsApp
+  o area cliente sono azioni fatte davvero dal cliente; "corretto dal
   professionista" e' invece una correzione di bookkeeping (es. il
   professionista ha gia' cancellato l'evento a mano su Google Calendar),
   non una vera richiesta del cliente — se rilevante per la domanda,
   chiarisci questa differenza.
 
-Elenco eventi (dal piu' recente):
+Prenotazioni attuali (stato di oggi):
+${JSON.stringify(appointmentsForPrompt, null, 2)}
+
+Eventi recenti (storico di chi ha fatto cosa, dal piu' recente):
 ${JSON.stringify(eventsForPrompt, null, 2)}`;
 }
 
@@ -90,7 +115,10 @@ export async function askAdminReport(
     return 'La configurazione del salone non e raggiungibile in questo momento, riprova tra poco.';
   }
 
-  const events = await listRecentAppointmentEvents(business.id);
+  const [appointments, events] = await Promise.all([
+    listConfirmedAppointments(business.id),
+    listRecentAppointmentEvents(business.id),
+  ]);
 
   const chatHistory: Content[] = history.map((entry) => ({
     role: entry.role,
@@ -100,7 +128,7 @@ export async function askAdminReport(
   const chat = ai.chats.create({
     model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     config: {
-      systemInstruction: buildSystemInstruction(events, business.timezone),
+      systemInstruction: buildSystemInstruction(appointments, events, business.timezone),
     },
     history: chatHistory,
   });

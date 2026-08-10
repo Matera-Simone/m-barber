@@ -6,6 +6,7 @@ import {
   insertAppointment,
   updateAppointmentTime,
 } from './appointments';
+import { logAppointmentEvent } from './appointmentEvents';
 import { getClientName, upsertClientName } from './clients';
 import {
   addMinutesIso,
@@ -813,6 +814,16 @@ async function handleRescheduleAppointment(
   );
 
   if (outcome.success) {
+    await logAppointmentEvent({
+      businessId: ctx.business.id,
+      eventType: 'rescheduled',
+      actor: 'client_chat',
+      phoneNumber: ctx.from,
+      clientName: await getClientName(ctx.from),
+      serviceName: appointment.serviceName,
+      startTime: args.new_start,
+      previousStartTime: appointment.startTime,
+    });
     const saved = await updateAppointmentTime(appointment.id, args.new_start, newEnd, durationMinutes);
 
     if (saved) {
@@ -963,6 +974,15 @@ async function handleCancelAppointment(
   const outcome = await cancelAppointment(ctx.calendar, appointment.calendarEventId);
 
   if (outcome.success) {
+    await logAppointmentEvent({
+      businessId: ctx.business.id,
+      eventType: 'cancelled',
+      actor: 'client_chat',
+      phoneNumber: ctx.from,
+      clientName: await getClientName(ctx.from),
+      serviceName: appointment.serviceName,
+      startTime: appointment.startTime,
+    });
     const saved = await cancelAppointmentRecord(appointment.id);
 
     if (saved) {
@@ -1367,6 +1387,15 @@ export async function askReceptionist({
             const outcome = await bookAppointment(calendarClient, start, end, summary, description);
 
             if (outcome.success) {
+              await logAppointmentEvent({
+                businessId: business.id,
+                eventType: 'created',
+                actor: 'client_chat',
+                phoneNumber: from,
+                clientName,
+                serviceName,
+                startTime: start,
+              });
               const saved = await insertAppointment({
                 businessId: business.id,
                 phoneNumber: from,

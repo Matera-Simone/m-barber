@@ -26,10 +26,16 @@ describe('clientSession', () => {
   it('un token manomesso (firma non corrispondente) viene rifiutato', async () => {
     const token = await createClientSessionToken('393664571614');
     const [payload, signature] = token.split('.');
-    // Cambia un carattere della firma: deve restare un base64url valido
-    // (altrimenti il test verificherebbe solo il parsing, non la firma),
-    // ma non corrispondere piu' al payload.
-    const tampered = signature.slice(0, -1) + (signature.endsWith('A') ? 'B' : 'A');
+    // Cambia un carattere a META' firma (non l'ultimo): l'ultimo carattere
+    // di un base64url la cui lunghezza in bit non e' multipla di 6 codifica
+    // solo i bit residui — test intermittente riprodotto, in cui A<->B
+    // sull'ultimo carattere a volte non cambiava affatto i byte decodificati
+    // della firma, lasciandola valida per puro caso. A meta' stringa non
+    // c'e' questo rischio.
+    const midIndex = Math.floor(signature.length / 2);
+    const midChar = signature[midIndex];
+    const tampered =
+      signature.slice(0, midIndex) + (midChar === 'A' ? 'B' : 'A') + signature.slice(midIndex + 1);
 
     const result = await verifyClientSessionToken(`${payload}.${tampered}`);
 

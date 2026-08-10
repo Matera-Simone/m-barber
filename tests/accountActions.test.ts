@@ -39,6 +39,11 @@ jest.mock('@/lib/appointments', () => ({
   cancelAppointmentRecord: (...args: unknown[]) => mockCancelAppointmentRecord(...args),
 }));
 
+const mockLogAppointmentEvent = jest.fn();
+jest.mock('@/lib/appointmentEvents', () => ({
+  logAppointmentEvent: (...args: unknown[]) => mockLogAppointmentEvent(...args),
+}));
+
 const mockGetBusiness = jest.fn();
 const mockUpdateGoogleTokenCache = jest.fn();
 jest.mock('@/lib/businesses', () => ({
@@ -236,6 +241,9 @@ describe('cancelClientAppointmentAction', () => {
   });
 
   it('cancella davvero su Calendar e Supabase, poi avvisa il professionista via push', async () => {
+    const appointment = activeAppointment();
+    mockFindActiveAppointments.mockResolvedValue([appointment]);
+
     const result = await cancelClientAppointmentAction('appt-1');
 
     expect(result).toEqual({ success: true });
@@ -248,6 +256,16 @@ describe('cancelClientAppointmentAction', () => {
         body: expect.stringContaining('Simone Matera'),
       })
     );
+    // Per il resoconto admin: actor 'client_account'.
+    expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+      businessId: 'biz-1',
+      eventType: 'cancelled',
+      actor: 'client_account',
+      phoneNumber: '393664571614',
+      clientName: 'Simone Matera',
+      serviceName: 'Taglio',
+      startTime: appointment.startTime,
+    });
   });
 
   it('non cancella la riga su Supabase se la scrittura sul calendario fallisce, e non avvisa nessuno', async () => {

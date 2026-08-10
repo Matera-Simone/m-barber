@@ -165,3 +165,21 @@ export const webchatMessageSchema = z.object({
 });
 
 export type WebchatMessageInput = z.infer<typeof webchatMessageSchema>;
+
+// Il resoconto admin non ha una sessione persistita lato server (nessun
+// numero di telefono a fare da chiave, e' un solo professionista): il
+// client rimanda la cronologia intera ad ogni turno, qui solo validata
+// nella forma minima che askAdminReport si aspetta.
+export const adminReportRequestSchema = z.object({
+  message: z.string().trim().min(1, 'Il messaggio non può essere vuoto'),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'model']),
+        text: z.string(),
+      })
+    )
+    .default([]),
+});
+
+export type AdminReportRequestInput = z.infer<typeof adminReportRequestSchema>;

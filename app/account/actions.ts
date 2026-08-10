@@ -3,6 +3,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ActionResult } from '@/app/actions';
+import { logAppointmentEvent } from '@/lib/appointmentEvents';
 import { cancelAppointmentRecord, findActiveAppointments } from '@/lib/appointments';
 import { getBusiness, updateGoogleTokenCache, type BusinessRecord } from '@/lib/businesses';
 import { buildCalendarClient, cancelAppointment, hasEnoughNotice } from '@/lib/calendar';
@@ -138,8 +139,18 @@ export async function cancelClientAppointmentAction(appointmentId: string): Prom
     return { success: false, error: 'Non sono riuscito a cancellare, riprova.' };
   }
 
-  const saved = await cancelAppointmentRecord(appointment.id);
   const clientName = await getClientName(phone);
+  await logAppointmentEvent({
+    businessId: business.id,
+    eventType: 'cancelled',
+    actor: 'client_account',
+    phoneNumber: phone,
+    clientName,
+    serviceName: appointment.serviceName,
+    startTime: appointment.startTime,
+  });
+
+  const saved = await cancelAppointmentRecord(appointment.id);
   const label = clientName ?? `+${phone}`;
   const when = formatLocalDateTime(appointment.startTime, business.timezone);
 

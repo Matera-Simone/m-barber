@@ -17,6 +17,11 @@ jest.mock('@/lib/appointments', () => ({
   cancelAppointmentRecord: (...args: unknown[]) => mockCancelAppointmentRecord(...args),
 }));
 
+const mockLogAppointmentEvent = jest.fn();
+jest.mock('@/lib/appointmentEvents', () => ({
+  logAppointmentEvent: (...args: unknown[]) => mockLogAppointmentEvent(...args),
+}));
+
 const mockCreateService = jest.fn();
 const mockUpdateService = jest.fn();
 const mockDeleteService = jest.fn();
@@ -338,24 +343,48 @@ describe('unsubscribeFromPushAction', () => {
 });
 
 describe('markAppointmentCancelledAction', () => {
+  const INFO = {
+    phoneNumber: '391234567890',
+    clientName: 'Mario Rossi',
+    serviceName: 'Taglio',
+    startTime: '2026-08-11T09:00:00.000Z',
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockCancelAppointmentRecord.mockResolvedValue(true);
+    mockGetBusiness.mockResolvedValue({ id: 'biz-1' });
   });
 
   it('segna solo la riga Supabase come cancelled e rivalida, nessuna chiamata a Calendar', async () => {
-    const result = await markAppointmentCancelledAction('appt-1');
+    const result = await markAppointmentCancelledAction('appt-1', INFO);
 
     expect(result).toEqual({ success: true });
     expect(mockCancelAppointmentRecord).toHaveBeenCalledWith('appt-1');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
   });
 
-  it('risponde onestamente se la scrittura su Supabase fallisce', async () => {
+  it('registra l-evento di cancellazione con actor "admin", per il resoconto', async () => {
+    const result = await markAppointmentCancelledAction('appt-1', INFO);
+
+    expect(result).toEqual({ success: true });
+    expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+      businessId: 'biz-1',
+      eventType: 'cancelled',
+      actor: 'admin',
+      phoneNumber: '391234567890',
+      clientName: 'Mario Rossi',
+      serviceName: 'Taglio',
+      startTime: '2026-08-11T09:00:00.000Z',
+    });
+  });
+
+  it('risponde onestamente se la scrittura su Supabase fallisce, senza registrare l-evento', async () => {
     mockCancelAppointmentRecord.mockResolvedValue(false);
 
-    const result = await markAppointmentCancelledAction('appt-1');
+    const result = await markAppointmentCancelledAction('appt-1', INFO);
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockLogAppointmentEvent).not.toHaveBeenCalled();
   });
 });

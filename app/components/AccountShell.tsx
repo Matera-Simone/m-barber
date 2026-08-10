@@ -3,19 +3,15 @@
 import { Menu } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import AccountSidebar from './AccountSidebar';
-import ChatWidget from './ChatWidget';
 
 /**
  * Guscio condiviso tra la dashboard (/account) e il flow di prenotazione
- * (/account/prenota): barra in alto con l'apertura del drawer, il drawer
- * stesso, e l'overlay della chat — un solo posto dove vive questo stato,
- * cosi' la voce "Prenota tramite chat" della sidebar e l'apertura/chiusura
- * restano coerenti ovunque venga montato, senza duplicare ne' il markup
- * ne' un secondo ingresso alla chat (vedi ChatWidget).
+ * (/account/prenota): barra in alto con l'apertura del drawer e il drawer
+ * stesso — un solo posto dove vive questo stato, cosi' resta coerente
+ * ovunque venga montato.
  */
 export default function AccountShell({ children }: { children: ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isChatOpen, setIsChatOpen] = useState(false);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -32,15 +28,7 @@ export default function AccountShell({ children }: { children: ReactNode }) {
 
       <div className="flex-1">{children}</div>
 
-      <AccountSidebar
-        isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
-        onOpenChat={() => {
-          setIsChatOpen(true);
-          setIsSidebarOpen(false);
-        }}
-      />
-      <ChatWidget isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
+      <AccountSidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
     </div>
   );
 }

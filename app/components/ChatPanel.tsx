@@ -48,12 +48,10 @@ const PHONE_STORAGE_KEY = 'webchat-phone';
 
 /**
  * Conversazione vera e propria con il motore (askReceptionist via
- * /api/webchat): estratta da app/chat/page.tsx perche' riusata in due
- * punti — la pagina pubblica /chat (a schermo intero) e l'overlay aperto
- * dal floating action button altrove nell'app (ChatWidget) — stessa
- * logica, mai duplicata. Non gestisce nulla che sia specifico di essere
- * una pagina a se' (es. lo scambio del link del manifest PWA): quello
- * resta in app/chat/page.tsx, che monta questo componente.
+ * /api/webchat): estratta da app/chat/page.tsx perche' quella pagina non
+ * deve gestire nulla che sia specifico di essere una pagina a se' (es. lo
+ * scambio del link del manifest PWA) — resta tutto li', questo componente
+ * fa solo la conversazione.
  */
 export default function ChatPanel() {
   const [phone, setPhone] = useState<string | null>(null);

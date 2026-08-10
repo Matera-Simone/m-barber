@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarPlus, LayoutDashboard, LogOut, MessageCircle } from 'lucide-react';
+import { CalendarPlus, LayoutDashboard, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { logoutClientAction } from '@/app/account/actions';
@@ -8,7 +8,6 @@ import { logoutClientAction } from '@/app/account/actions';
 interface AccountSidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  onOpenChat: () => void;
 }
 
 const NAV_ITEMS = [
@@ -23,7 +22,7 @@ const NAV_ITEMS = [
  * navigazione" da gestire, la richiusura e' sempre esplicita nel gesto
  * stesso.
  */
-export default function AccountSidebar({ isOpen, onClose, onOpenChat }: AccountSidebarProps) {
+export default function AccountSidebar({ isOpen, onClose }: AccountSidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -60,14 +59,6 @@ export default function AccountSidebar({ isOpen, onClose, onOpenChat }: AccountS
                 </Link>
               );
             })}
-            <button
-              type="button"
-              onClick={onOpenChat}
-              className="flex w-full items-center gap-2.5 rounded-lg bg-moss/15 px-3 py-3 text-left text-sm font-medium text-moss transition-colors hover:bg-moss/25"
-            >
-              <MessageCircle className="h-4 w-4 flex-shrink-0" />
-              Prenota tramite chat
-            </button>
           </div>
 
           <div className="border-t border-hairline pt-4">

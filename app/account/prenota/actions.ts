@@ -1,6 +1,7 @@
 'use server';
 
 import { cookies } from 'next/headers';
+import { logAppointmentEvent } from '@/lib/appointmentEvents';
 import { hasActiveAppointmentOnDay, insertAppointment } from '@/lib/appointments';
 import {
   addMinutesIso,
@@ -148,6 +149,16 @@ export async function confirmBookingAction(
   if (!outcome.success) {
     return { success: false, error: 'Non sono riuscito a completare la prenotazione, riprova.' };
   }
+
+  await logAppointmentEvent({
+    businessId: business.id,
+    eventType: 'created',
+    actor: 'client_account',
+    phoneNumber: phone,
+    clientName,
+    serviceName: service.name,
+    startTime: startIso,
+  });
 
   const saved = await insertAppointment({
     businessId: business.id,

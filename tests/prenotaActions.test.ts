@@ -53,6 +53,11 @@ jest.mock('@/lib/appointments', () => ({
   hasActiveAppointmentOnDay: (...args: unknown[]) => mockHasActiveAppointmentOnDay(...args),
 }));
 
+const mockLogAppointmentEvent = jest.fn();
+jest.mock('@/lib/appointmentEvents', () => ({
+  logAppointmentEvent: (...args: unknown[]) => mockLogAppointmentEvent(...args),
+}));
+
 const mockNotifyOwner = jest.fn();
 jest.mock('@/lib/whatsapp', () => ({
   notifyOwner: (...args: unknown[]) => mockNotifyOwner(...args),
@@ -221,6 +226,15 @@ describe('confirmBookingAction', () => {
         clientName: 'Mario Rossi',
       })
     );
+    expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+      businessId: 'biz-1',
+      eventType: 'created',
+      actor: 'client_account',
+      phoneNumber: '393331234567',
+      clientName: 'Mario Rossi',
+      serviceName: 'Taglio',
+      startTime: FAR_FUTURE_START,
+    });
     expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
     const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
     expect(ownerMessage).not.toMatch(/attenzione/i);

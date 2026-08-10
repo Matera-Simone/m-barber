@@ -17,7 +17,21 @@ type Status = 'idle' | 'confirming' | 'busy' | 'error';
  * aggiornata arriva da sola tramite la stessa sottoscrizione Realtime
  * di RecentAppointments.
  */
-export default function AdminMarkCancelledButton({ appointmentId }: { appointmentId: string }) {
+interface AdminMarkCancelledButtonProps {
+  appointmentId: string;
+  phoneNumber: string;
+  clientName: string | null;
+  serviceName: string;
+  startTime: string;
+}
+
+export default function AdminMarkCancelledButton({
+  appointmentId,
+  phoneNumber,
+  clientName,
+  serviceName,
+  startTime,
+}: AdminMarkCancelledButtonProps) {
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<string | null>(null);
 
@@ -25,7 +39,12 @@ export default function AdminMarkCancelledButton({ appointmentId }: { appointmen
     setStatus('busy');
     setError(null);
 
-    const result = await markAppointmentCancelledAction(appointmentId);
+    const result = await markAppointmentCancelledAction(appointmentId, {
+      phoneNumber,
+      clientName,
+      serviceName,
+      startTime,
+    });
     if (!result.success) {
       setStatus('error');
       setError(result.error);

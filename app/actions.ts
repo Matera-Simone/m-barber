@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { logAppointmentEvent } from '@/lib/appointmentEvents';
 import { cancelAppointmentRecord } from '@/lib/appointments';
 import { getBusiness, updateAssistantSettings, updateAvailability } from '@/lib/businesses';
 import { parsePushSubscriptionJson, removeSubscription, saveSubscription } from '@/lib/pushSubscriptions';
@@ -143,11 +144,32 @@ export async function unsubscribeFromPushAction(endpoint: string): Promise<Actio
  * cancellazione su Calendar prima di premere il cestino (vedi il testo
  * di conferma nell'interfaccia).
  */
-export async function markAppointmentCancelledAction(id: string): Promise<ActionResult> {
+export async function markAppointmentCancelledAction(
+  id: string,
+  info: { phoneNumber: string; clientName: string | null; serviceName: string; startTime: string }
+): Promise<ActionResult> {
   const ok = await cancelAppointmentRecord(id);
   if (!ok) {
     return { success: false, error: 'Errore nel salvare, riprova.' };
   }
+
+  // I dati arrivano dal chiamante (la riga che l'admin sta gia' guardando
+  // in RecentAppointments), non da una nuova query: evita un giro a
+  // Supabase in piu' solo per il log, che qui e' un accessorio del
+  // resoconto, non l'azione principale.
+  const business = await getBusiness();
+  if (business) {
+    await logAppointmentEvent({
+      businessId: business.id,
+      eventType: 'cancelled',
+      actor: 'admin',
+      phoneNumber: info.phoneNumber,
+      clientName: info.clientName,
+      serviceName: info.serviceName,
+      startTime: info.startTime,
+    });
+  }
+
   revalidatePath('/');
   return { success: true };
 }

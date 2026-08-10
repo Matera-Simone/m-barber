@@ -44,7 +44,23 @@ export default function PushNotificationToggle() {
 
     navigator.serviceWorker.getRegistration().then(async (registration) => {
       const subscription = await registration?.pushManager.getSubscription();
-      setStatus(subscription ? 'subscribed' : 'unsubscribed');
+      if (subscription) {
+        setStatus('subscribed');
+        return;
+      }
+      // Bug reale segnalato: il permesso del browser resta concesso, ma
+      // l'iscrizione stessa puo' andare perduta da sola (il browser la fa
+      // scadere o la ruota in background, es. dopo molto tempo senza
+      // aprire la PWA) — il professionista si ritrovava a dover premere
+      // di nuovo "Attiva notifiche" anche senza aver mai revocato nulla.
+      // Se il permesso c'e' gia', la richiesta piu' sotto si risolve
+      // subito senza mostrare popup: possiamo riattivarla da soli, senza
+      // aspettare un nuovo click.
+      if (Notification.permission === 'granted') {
+        await handleSubscribe();
+        return;
+      }
+      setStatus('unsubscribed');
     });
   }, []);
 

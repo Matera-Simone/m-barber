@@ -106,6 +106,30 @@ describe('PushNotificationToggle', () => {
     expect(await screen.findByText(/notifiche attive/i)).toBeInTheDocument();
   });
 
+  it('bug corretto: permesso gia concesso ma iscrizione persa si riattiva da sola al mount, senza aspettare un click', async () => {
+    // Caso reale segnalato: il browser fa scadere/ruota l'iscrizione in
+    // background (es. dopo molto tempo senza aprire la PWA), pur senza
+    // che il permesso venga mai revocato — prima di questo fix il
+    // professionista si ritrovava a dover premere di nuovo "Attiva
+    // notifiche" ogni volta.
+    const { mockSubscribe } = installServiceWorkerMocks({
+      existingSubscriptionEndpoint: null,
+      newSubscriptionEndpoint: 'https://push.example.com/riattivata',
+    });
+    const { mockRequestPermission } = installNotificationMock('granted');
+    mockSubscribeToPushAction.mockResolvedValue({ success: true });
+
+    render(<PushNotificationToggle />);
+
+    await waitFor(() => expect(screen.getByText(/notifiche attive/i)).toBeInTheDocument());
+    expect(mockRequestPermission).toHaveBeenCalled();
+    expect(mockSubscribe).toHaveBeenCalledWith(expect.objectContaining({ userVisibleOnly: true }));
+    expect(mockSubscribeToPushAction).toHaveBeenCalledWith({
+      endpoint: 'https://push.example.com/riattivata',
+      keys: { p256dh: 'p', auth: 'a' },
+    });
+  });
+
   it('al tocco su "Attiva" chiede il permesso, si iscrive e chiama subscribeToPushAction', async () => {
     const { mockSubscribe } = installServiceWorkerMocks({ newSubscriptionEndpoint: 'https://push.example.com/new' });
     const { mockRequestPermission } = installNotificationMock('default');

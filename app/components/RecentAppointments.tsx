@@ -233,7 +233,15 @@ export default function RecentAppointments({
                 </span>
                 <span className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                   <span className="text-ink/60">{formatLocalDateTime(item.startTime, timezone)}</span>
-                  {!isCancelled && <AdminMarkCancelledButton appointmentId={item.id} />}
+                  {!isCancelled && (
+                    <AdminMarkCancelledButton
+                      appointmentId={item.id}
+                      phoneNumber={item.phoneNumber}
+                      clientName={item.clientName}
+                      serviceName={item.serviceName}
+                      startTime={item.startTime}
+                    />
+                  )}
                 </span>
               </li>
             );

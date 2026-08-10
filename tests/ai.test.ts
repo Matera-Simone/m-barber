@@ -61,6 +61,14 @@ jest.mock('@/lib/calendar', () => {
   };
 });
 
+jest.mock('@/lib/appointmentEvents', () => {
+  const mockLogAppointmentEvent = jest.fn().mockResolvedValue(undefined);
+  return {
+    logAppointmentEvent: mockLogAppointmentEvent,
+    __mocks: { mockLogAppointmentEvent },
+  };
+});
+
 jest.mock('@/lib/googleAuth', () => {
   const mockGetAuthenticatedGoogleClient = jest.fn().mockResolvedValue({
     client: 'fake-oauth-client',
@@ -180,6 +188,7 @@ const {
   mockCheckDayAvailability,
 } = jest.requireMock('@/lib/calendar').__mocks;
 const { mockNotifyOwner } = jest.requireMock('@/lib/whatsapp').__mocks;
+const { mockLogAppointmentEvent } = jest.requireMock('@/lib/appointmentEvents').__mocks;
 const { mockGetAuthenticatedGoogleClient } = jest.requireMock('@/lib/googleAuth').__mocks;
 const {
   mockFrom,
@@ -799,6 +808,16 @@ describe('askReceptionist', () => {
         status: 'confirmed',
       })
     );
+    // Per il resoconto admin: registra l'evento con actor 'client_chat'.
+    expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+      businessId: 'biz-1',
+      eventType: 'created',
+      actor: 'client_chat',
+      phoneNumber: '399999999999',
+      clientName: 'Cliente Test',
+      serviceName: 'Taglio',
+      startTime: start,
+    });
     expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
       message: [
         {
@@ -2185,7 +2204,8 @@ describe('askReceptionist', () => {
     });
 
     it('conferma valida: sposta davvero, aggiorna appointments e avvisa il professionista', async () => {
-      mockAppointmentsOrder.mockResolvedValue({ data: [appointmentRow()], error: null });
+      const originalAppointment = appointmentRow();
+      mockAppointmentsOrder.mockResolvedValue({ data: [originalAppointment], error: null });
       mockRescheduleAppointment.mockResolvedValue({ success: true });
       mockSessionMaybeSingle.mockResolvedValue(sessionWithPendingProposal('Taglio', newStart, 2));
       mockSendMessage
@@ -2214,6 +2234,17 @@ describe('askReceptionist', () => {
         service: 'Taglio',
         dateTime: expect.any(String),
         action: 'rescheduled',
+      });
+      // Per il resoconto admin: registra il vecchio e il nuovo orario.
+      expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+        businessId: 'biz-1',
+        eventType: 'rescheduled',
+        actor: 'client_chat',
+        phoneNumber: '391100000006',
+        clientName: 'Cliente Test',
+        serviceName: 'Taglio',
+        startTime: newStart,
+        previousStartTime: originalAppointment.start_time,
       });
     });
 
@@ -2621,6 +2652,16 @@ describe('askReceptionist', () => {
         service: appt.service_name,
         dateTime: expect.any(String),
         action: 'cancelled',
+      });
+      // Per il resoconto admin.
+      expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+        businessId: 'biz-1',
+        eventType: 'cancelled',
+        actor: 'client_chat',
+        phoneNumber: '391200000006',
+        clientName: 'Cliente Test',
+        serviceName: appt.service_name,
+        startTime: appt.start_time,
       });
     });
 

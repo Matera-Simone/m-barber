@@ -2,6 +2,7 @@ import { Content, GoogleGenAI, Tool, Type } from '@google/genai';
 import {
   cancelAppointmentRecord,
   findUniqueActiveAppointment,
+  hasActiveAppointmentOnDay,
   insertAppointment,
   updateAppointmentTime,
 } from './appointments';
@@ -1313,58 +1314,103 @@ export async function askReceptionist({
           forcedFinalReply = NEEDS_CLIENT_NAME_CUSTOMER_REPLY;
         } else if (hasGenuineConfirmation) {
           const end = addMinutesIso(start, service.durationMinutes);
-          // Il telefono va nella descrizione, non nel titolo (che resta
-          // quello composto dal modello in summary): e' un dato strutturato
-          // che abbiamo gia', non c'e' motivo di fidarsi del modello per
-          // includerlo. from arriva da WhatsApp come sole cifre (senza
-          // '+'), lo aggiungiamo qui per leggibilita' su Calendar.
-          const description = `Cliente: +${from} · Prenotato via WhatsApp`;
-          const outcome = await bookAppointment(calendarClient, start, end, summary, description);
+          const dayKey = toDayKey(new Date(start), business.timezone);
 
-          if (outcome.success) {
-            const saved = await insertAppointment({
-              businessId: business.id,
-              phoneNumber: from,
-              serviceName,
-              durationMinutes: service.durationMinutes,
-              calendarEventId: outcome.eventId,
-              startTime: start,
-              endTime: end,
-              clientName,
-            });
+          // Regola del salone: un cliente non puo' avere piu' di un
+          // appuntamento attivo lo stesso giorno. Controllo economico
+          // (solo Supabase, nessuna chiamata a Calendar) fatto prima
+          // della riverifica di disponibilita' qui sotto, cosi' non
+          // spendiamo una chiamata Calendar per una prenotazione che va
+          // comunque rifiutata.
+          const alreadyBookedThatDay = await hasActiveAppointmentOnDay(
+            from,
+            dayKey,
+            business.timezone
+          );
 
-            if (saved) {
-              await notifyOwner(
-                business,
-                `Nuova prenotazione: ${serviceName}, cliente ${from}, orario ${formatOwnerDateTime(start, business.timezone)}.`
-              );
-            } else {
-              // L'appuntamento esiste per davvero su Calendar ma non nel
-              // nostro sistema: un futuro reschedule/cancel del cliente
-              // cercherebbe per numero di telefono in appointments e
-              // direbbe onestamente "nessuna prenotazione trovata", pur
-              // essendo falso. Solo il professionista puo' sistemarlo a
-              // mano, quindi va avvisato subito e in modo distinto dal
-              // normale avviso di successo.
-              await notifyOwner(
-                business,
-                `ATTENZIONE: appuntamento creato su Calendar (${serviceName}, cliente ${from}, ${formatOwnerDateTime(start, business.timezone)}) ma NON salvato nel sistema di prenotazione. Un cliente che in futuro chiedesse di spostarlo o cancellarlo potrebbe risultare "nessuna prenotazione trovata" anche se l'appuntamento e' reale: verificare a mano su Calendar.`
-              );
+          // pendingProposal puo' avere fino a PROPOSAL_TTL_MINUTES minuti:
+          // in quella finestra qualcun altro (un altro cliente in chat, o
+          // /account) potrebbe aver prenotato esattamente questo slot. Bug
+          // reale riprodotto: due appuntamenti diversi salvati sullo stesso
+          // orario dello stesso giorno, perche' qui si scriveva fidandosi
+          // solo della proposta passata, senza la stessa riverifica
+          // dell'agenda a bottoni (checkAvailability in
+          // app/account/prenota/actions.ts) appena prima di scrivere.
+          const { available } = alreadyBookedThatDay
+            ? { available: false }
+            : await checkAvailability(calendarClient, start, end);
+
+          if (alreadyBookedThatDay) {
+            response = {
+              success: false,
+              reason:
+                'Questo cliente ha gia un appuntamento attivo in questo stesso giorno: non e possibile prenotarne un altro nello stesso giorno. Informa il cliente onestamente, senza proporre altri orari lo stesso giorno.',
+            };
+            pendingProposal = null;
+            forcedFinalReply = null;
+          } else if (!available) {
+            response = {
+              success: false,
+              reason:
+                'Questo orario e stato occupato nel frattempo da un altro appuntamento: controlla di nuovo la disponibilita (check_availability o check_day_availability) e proponi un nuovo orario al cliente.',
+            };
+            pendingProposal = null;
+            forcedFinalReply = null;
+          } else {
+            // Il telefono va nella descrizione, non nel titolo (che resta
+            // quello composto dal modello in summary): e' un dato
+            // strutturato che abbiamo gia', non c'e' motivo di fidarsi del
+            // modello per includerlo. from arriva da WhatsApp come sole
+            // cifre (senza '+'), lo aggiungiamo qui per leggibilita' su
+            // Calendar.
+            const description = `Cliente: +${from} · Prenotato via WhatsApp`;
+            const outcome = await bookAppointment(calendarClient, start, end, summary, description);
+
+            if (outcome.success) {
+              const saved = await insertAppointment({
+                businessId: business.id,
+                phoneNumber: from,
+                serviceName,
+                durationMinutes: service.durationMinutes,
+                calendarEventId: outcome.eventId,
+                startTime: start,
+                endTime: end,
+                clientName,
+              });
+
+              if (saved) {
+                await notifyOwner(
+                  business,
+                  `Nuova prenotazione: ${serviceName}, cliente ${from}, orario ${formatOwnerDateTime(start, business.timezone)}.`
+                );
+              } else {
+                // L'appuntamento esiste per davvero su Calendar ma non nel
+                // nostro sistema: un futuro reschedule/cancel del cliente
+                // cercherebbe per numero di telefono in appointments e
+                // direbbe onestamente "nessuna prenotazione trovata", pur
+                // essendo falso. Solo il professionista puo' sistemarlo a
+                // mano, quindi va avvisato subito e in modo distinto dal
+                // normale avviso di successo.
+                await notifyOwner(
+                  business,
+                  `ATTENZIONE: appuntamento creato su Calendar (${serviceName}, cliente ${from}, ${formatOwnerDateTime(start, business.timezone)}) ma NON salvato nel sistema di prenotazione. Un cliente che in futuro chiedesse di spostarlo o cancellarlo potrebbe risultare "nessuna prenotazione trovata" anche se l'appuntamento e' reale: verificare a mano su Calendar.`
+                );
+              }
             }
-          }
 
-          response = outcome;
-          // Consumata: che sia andata bene o male, serve una nuova
-          // proposta per riprovare, non la stessa tenuta valida a
-          // oltranza.
-          pendingProposal = null;
-          // Vero tentativo di scrittura dopo una conferma genuina: se e'
-          // fallito, stesso rischio (e stessa disciplina) di
-          // needsSeparateConfirmation.
-          forcedFinalReply = outcome.success ? null : GENERIC_FAILURE_CUSTOMER_REPLY;
-          bookingConfirmed = outcome.success
-            ? { service: serviceName, dateTime: formatLocalDateTime(start, business.timezone), action: 'created' }
-            : null;
+            response = outcome;
+            // Consumata: che sia andata bene o male, serve una nuova
+            // proposta per riprovare, non la stessa tenuta valida a
+            // oltranza.
+            pendingProposal = null;
+            // Vero tentativo di scrittura dopo una conferma genuina: se e'
+            // fallito, stesso rischio (e stessa disciplina) di
+            // needsSeparateConfirmation.
+            forcedFinalReply = outcome.success ? null : GENERIC_FAILURE_CUSTOMER_REPLY;
+            bookingConfirmed = outcome.success
+              ? { service: serviceName, dateTime: formatLocalDateTime(start, business.timezone), action: 'created' }
+              : null;
+          }
         } else {
           console.warn(
             `book_appointment rifiutata dal guardrail per ${from}: messaggio non riconosciuto come conferma affermativa di una proposta in sospeso corrispondente.`

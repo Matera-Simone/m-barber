@@ -8,7 +8,6 @@ import { getBusiness, updateGoogleTokenCache } from '@/lib/businesses';
 import { buildCalendarClient, getGoogleCalendarUrl } from '@/lib/calendar';
 import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { getSystemStatus } from '@/lib/systemStatus';
-import AdminReportChat from './components/AdminReportChat';
 import AdminShell from './components/AdminShell';
 import BusinessLoadError from './components/BusinessLoadError';
 import DuplicateWarning from './components/DuplicateWarning';
@@ -112,16 +111,6 @@ export default async function Home() {
               timezone={business.timezone}
               calendarUrl={calendarUrl}
             />
-          </div>
-        </section>
-
-        <section aria-labelledby="report-heading" className={SECTION_CLASSNAME}>
-          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Resoconto</p>
-          <h2 id="report-heading" className="mt-1 font-heading text-xl text-ink">
-            Chi ha prenotato, spostato o cancellato
-          </h2>
-          <div className="mt-6">
-            <AdminReportChat />
           </div>
         </section>
       </main>

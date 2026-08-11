@@ -60,8 +60,8 @@ export default function AdminReportChat() {
   }
 
   return (
-    <div>
-      <div className="max-h-80 space-y-2 overflow-y-auto">
+    <div className="flex h-full flex-col p-4">
+      <div className="flex-1 space-y-2 overflow-y-auto">
         {messages.length === 0 && (
           <p className="text-sm text-ink/50">
             Chiedi ad esempio "chi ha cancellato ieri?" o "chi ha prenotato questa settimana?".

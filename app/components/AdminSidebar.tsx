@@ -1,6 +1,6 @@
 'use client';
 
-import { Home, LogOut, Settings } from 'lucide-react';
+import { Home, LogOut, MessageCircle, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOutAction } from '@/app/login/actions';
@@ -8,6 +8,7 @@ import { signOutAction } from '@/app/login/actions';
 interface AdminSidebarProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenReport: () => void;
 }
 
 const NAV_ITEMS = [
@@ -20,9 +21,12 @@ const NAV_ITEMS = [
  * AccountSidebar (mai una sidebar fissa, mai una tab bar): scorre da
  * sinistra sopra il contenuto, con uno scrim scuro dietro. Sostituisce
  * DashboardNav (tab bar in cima alla pagina) — stesso Esci, stessi due
- * percorsi, solo la presentazione cambia.
+ * percorsi, solo la presentazione cambia. La voce "Resoconto" apre
+ * AdminReportWidget (overlay separato, gestito da AdminShell) invece di
+ * navigare: stesso pattern di "Prenota tramite chat" gia' usato in
+ * AccountSidebar per ChatWidget.
  */
-export default function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
+export default function AdminSidebar({ isOpen, onClose, onOpenReport }: AdminSidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -59,6 +63,14 @@ export default function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
                 </Link>
               );
             })}
+            <button
+              type="button"
+              onClick={onOpenReport}
+              className="flex w-full items-center gap-2.5 rounded-lg bg-moss/15 px-3 py-3 text-left text-sm font-medium text-moss transition-colors hover:bg-moss/25"
+            >
+              <MessageCircle className="h-4 w-4 flex-shrink-0" />
+              Resoconto
+            </button>
           </div>
 
           <div className="border-t border-hairline pt-4">

@@ -147,6 +147,14 @@ describe('middleware', () => {
       expect(res.headers.get('location')).toBe('http://localhost:3000/account');
     });
 
+    it('bug reale corretto: non reindirizza il manifest PWA di /account anche con una sessione cliente valida (altrimenti l-installazione fallisce proprio quando il cliente e gia loggato)', async () => {
+      mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+
+      const res = await middleware(makeRequest('/account/manifest.webmanifest', 'client_session=token-valido'));
+
+      expect(res.headers.get('location')).toBeNull();
+    });
+
     it('una sessione admin valida non basta per entrare nell-area cliente (i due controlli sono indipendenti)', async () => {
       mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
       mockVerifyClientSessionToken.mockResolvedValue(null);

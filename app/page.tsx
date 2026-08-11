@@ -9,8 +9,8 @@ import { buildCalendarClient, getGoogleCalendarUrl } from '@/lib/calendar';
 import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { getSystemStatus } from '@/lib/systemStatus';
 import AdminReportChat from './components/AdminReportChat';
+import AdminShell from './components/AdminShell';
 import BusinessLoadError from './components/BusinessLoadError';
-import DashboardNav from './components/DashboardNav';
 import DuplicateWarning from './components/DuplicateWarning';
 import PushNotificationToggle from './components/PushNotificationToggle';
 import RecentAppointments from './components/RecentAppointments';
@@ -67,65 +67,64 @@ export default async function Home() {
   const calendarUrl = getGoogleCalendarUrl();
 
   return (
-    <main className="mx-auto max-w-3xl space-y-8 p-6 sm:p-10">
-      <header className="space-y-4">
-        <div>
+    <AdminShell>
+      <main className="mx-auto max-w-3xl space-y-8 p-6 sm:p-10">
+        <header>
           <h1 className="font-heading text-2xl text-ink">Configurazione del salone</h1>
           <p className="mt-1 text-sm text-ink/60">
             Queste impostazioni guidano l&apos;assistente virtuale su WhatsApp. Il calendario
             resta quello di Google Calendar: qui non si prenota, si configura.
           </p>
-        </div>
-        <DashboardNav current="home" />
-      </header>
+        </header>
 
-      <section aria-labelledby="status-heading" className={SECTION_CLASSNAME}>
-        <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Stato</p>
-        <h2 id="status-heading" className="mt-1 font-heading text-xl text-ink">
-          Sta funzionando?
-        </h2>
-        <div className="mt-6">
-          <StatusBanner status={status} timezone={business.timezone} />
-        </div>
-      </section>
+        <section aria-labelledby="status-heading" className={SECTION_CLASSNAME}>
+          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Stato</p>
+          <h2 id="status-heading" className="mt-1 font-heading text-xl text-ink">
+            Sta funzionando?
+          </h2>
+          <div className="mt-6">
+            <StatusBanner status={status} timezone={business.timezone} />
+          </div>
+        </section>
 
-      <section aria-labelledby="agenda-heading" className={SECTION_CLASSNAME}>
-        <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Agenda</p>
-        <div className="mt-1">
-          <RecentAppointments
-            initialItems={recentAppointments}
-            timezone={business.timezone}
-            businessId={business.id}
-          />
-        </div>
-        <div className="mt-6 space-y-4">
-          <a
-            href={calendarUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-rust hover:text-rust-hover"
-          >
-            Apri Google Calendar →
-          </a>
-          <PushNotificationToggle />
-          <DuplicateWarning
-            count={duplicateDayKeys.length}
-            dayKeys={duplicateDayKeys}
-            timezone={business.timezone}
-            calendarUrl={calendarUrl}
-          />
-        </div>
-      </section>
+        <section aria-labelledby="agenda-heading" className={SECTION_CLASSNAME}>
+          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Agenda</p>
+          <div className="mt-1">
+            <RecentAppointments
+              initialItems={recentAppointments}
+              timezone={business.timezone}
+              businessId={business.id}
+            />
+          </div>
+          <div className="mt-6 space-y-4">
+            <a
+              href={calendarUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-rust hover:text-rust-hover"
+            >
+              Apri Google Calendar →
+            </a>
+            <PushNotificationToggle />
+            <DuplicateWarning
+              count={duplicateDayKeys.length}
+              dayKeys={duplicateDayKeys}
+              timezone={business.timezone}
+              calendarUrl={calendarUrl}
+            />
+          </div>
+        </section>
 
-      <section aria-labelledby="report-heading" className={SECTION_CLASSNAME}>
-        <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Resoconto</p>
-        <h2 id="report-heading" className="mt-1 font-heading text-xl text-ink">
-          Chi ha prenotato, spostato o cancellato
-        </h2>
-        <div className="mt-6">
-          <AdminReportChat />
-        </div>
-      </section>
-    </main>
+        <section aria-labelledby="report-heading" className={SECTION_CLASSNAME}>
+          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Resoconto</p>
+          <h2 id="report-heading" className="mt-1 font-heading text-xl text-ink">
+            Chi ha prenotato, spostato o cancellato
+          </h2>
+          <div className="mt-6">
+            <AdminReportChat />
+          </div>
+        </section>
+      </main>
+    </AdminShell>
   );
 }

@@ -1,8 +1,18 @@
 // Service worker minimale, solo per le notifiche push al professionista:
-// nessun intercetto di fetch/cache qui, deliberatamente — la dashboard
-// mostra stato in tempo reale (WhatsApp collegato, prenotazioni), una
-// cache offline rischierebbe di mostrare dati vecchi (stesso motivo per
-// cui il manifest PWA di questo progetto non ne ha mai avuta una).
+// nessuna cache qui, deliberatamente — la dashboard mostra stato in
+// tempo reale (WhatsApp collegato, prenotazioni), una cache offline
+// rischierebbe di mostrare dati vecchi (stesso motivo per cui il
+// manifest PWA di questo progetto non ne ha mai avuta una).
+//
+// Bug reale segnalato dal telefono: senza NESSUN handler "fetch" (anche
+// vuoto), Chrome su Android non considera il sito una PWA installabile
+// e offre solo "Aggiungi scorciatoia" (un bookmark che apre il sito
+// dentro la UI del browser) invece di "Installa app" — a prescindere
+// dal manifest, che era gia' corretto. Questo handler non chiama mai
+// event.respondWith(): il browser gestisce ogni richiesta esattamente
+// come farebbe senza service worker, nessuna cache introdotta.
+self.addEventListener('fetch', () => {});
+
 self.addEventListener('push', (event) => {
   if (!event.data) return;
 

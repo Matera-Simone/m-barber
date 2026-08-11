@@ -3,6 +3,20 @@
  */
 import '@testing-library/jest-dom';
 import { render } from '@testing-library/react';
+
+// Questi test riguardano solo quale immagine viene scelta per quale
+// nome di servizio, non l'ottimizzazione di next/image (che trasforma
+// src in un URL proxato /_next/image?url=...): un passthrough diretto a
+// <img> tiene gli assert su src leggibili e concentrati sulla logica
+// vera, senza dover decodificare un URL ad ogni test.
+jest.mock('next/image', () => ({
+  __esModule: true,
+  default: ({ src, alt, className, ...rest }: { src: string; alt: string; className?: string }) => (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt={alt} className={className} data-service-icon={(rest as { 'data-service-icon'?: string })['data-service-icon']} />
+  ),
+}));
+
 import ServiceIllustration from '@/app/components/ServiceIllustration';
 
 function iconKeyFor(name: string): string | null {

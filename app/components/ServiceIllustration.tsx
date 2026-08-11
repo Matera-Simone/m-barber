@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import type { ReactNode } from 'react';
 
 // Valori esadecimali diretti (non i token Tailwind ink/paper/rust/moss):
@@ -114,11 +115,21 @@ export default function ServiceIllustration({
 
   if (result.type === 'image') {
     return (
-      <img
+      <Image
         src={result.src}
         alt=""
+        fill
+        // Bug reale: erano <img> semplici, cosi' il browser scaricava il
+        // file originale intero (fino a 3,4MB) anche se la card che lo
+        // mostra e' larga ~160px — bastava a spiegare il caricamento
+        // lento segnalato dal telefono. next/image lo ridimensiona e
+        // comprime sul serio (Vercel in produzione, la cache locale di
+        // Next in sviluppo), servendo un file molto piu' piccolo. sizes
+        // fisso (non legato al viewport): questa card resta sempre
+        // dentro un contenitore max-w-sm, non cresce mai oltre.
+        sizes="200px"
         data-service-icon={result.key}
-        className={className ?? 'h-full w-full object-cover'}
+        className={className ?? 'object-cover'}
       />
     );
   }

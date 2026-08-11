@@ -2,16 +2,18 @@
 
 import { Menu } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import AdminReportWidget from './AdminReportWidget';
 import AdminSidebar from './AdminSidebar';
 
 /**
  * Guscio condiviso tra Home (/) e Impostazioni: barra in alto con
- * l'apertura del drawer e il drawer stesso — stesso pattern di
- * AccountShell nell'area cliente, sostituisce la tab bar (DashboardNav)
- * che stava dentro ciascuna pagina.
+ * l'apertura del drawer, il drawer stesso, e l'overlay del resoconto —
+ * stesso pattern di AccountShell nell'area cliente. Sostituisce la tab
+ * bar (DashboardNav) che stava dentro ciascuna pagina.
  */
 export default function AdminShell({ children }: { children: ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isReportOpen, setIsReportOpen] = useState(false);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -28,7 +30,15 @@ export default function AdminShell({ children }: { children: ReactNode }) {
 
       <div className="flex-1">{children}</div>
 
-      <AdminSidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
+      <AdminSidebar
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+        onOpenReport={() => {
+          setIsReportOpen(true);
+          setIsSidebarOpen(false);
+        }}
+      />
+      <AdminReportWidget isOpen={isReportOpen} onClose={() => setIsReportOpen(false)} />
     </div>
   );
 }

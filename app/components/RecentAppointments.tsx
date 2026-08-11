@@ -209,7 +209,7 @@ export default function RecentAppointments({
                       : ''
                 }`}
               >
-                <span className="flex min-w-0 items-center gap-2">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
                   {!isCancelled && isRecent(item) && (
                     <span
                       className="h-2 w-2 flex-shrink-0 rounded-full bg-rust animate-pulse-dot"

@@ -180,7 +180,7 @@ export default function BookingFlow({
                       selected ? 'border-rust ring-2 ring-rust/30' : 'border-hairline hover:border-rust/50'
                     }`}
                   >
-                    <div className="aspect-square w-full overflow-hidden bg-paper">
+                    <div className="relative aspect-square w-full overflow-hidden bg-paper">
                       <ServiceIllustration name={service.name} />
                     </div>
                     <div className="p-3">

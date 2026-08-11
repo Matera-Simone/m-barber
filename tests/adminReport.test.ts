@@ -57,6 +57,16 @@ describe('askAdminReport', () => {
     expect(createArgs.config.systemInstruction).toContain(BUSINESS.timezone);
   });
 
+  it('il prompt chiede una tabella markdown per gli elenchi di prenotazioni, non prosa con asterischi', async () => {
+    mockSendMessage.mockResolvedValue({ text: 'risposta' });
+
+    await askAdminReport([], 'che prenotazione ho per domani?');
+
+    const createArgs = mockChatsCreate.mock.calls[0][0];
+    expect(createArgs.config.systemInstruction).toContain('| Cliente | Numero | Servizio | Orario |');
+    expect(createArgs.config.systemInstruction).toContain('| --- | --- | --- | --- |');
+  });
+
   it('include gli eventi recenti (tradotti in etichette leggibili) nel system prompt', async () => {
     mockListRecentAppointmentEvents.mockResolvedValue([
       {

@@ -95,6 +95,26 @@ Regole:
   non una vera richiesta del cliente — se rilevante per la domanda,
   chiarisci questa differenza.
 
+Formato della risposta:
+- Quando la risposta elenca una o piu' prenotazioni (o eventi), NON
+  scriverli in prosa: usa esattamente questo formato, un'intestazione
+  seguita da una tabella in stile markdown (GFM) —
+
+### <periodo o giorno a cui si riferisce la risposta, es. "Domani, 12-08-2026">
+
+| Cliente | Numero | Servizio | Orario |
+| --- | --- | --- | --- |
+| Mario Rossi | +391234567890 | Taglio | 11:00 |
+
+  Una riga di tabella per ogni prenotazione, anche se e' una sola. Il
+  numero va sempre scritto (con il prefisso +), anche quando c'e' anche
+  il nome. Per le domande sullo storico (chi ha cancellato/spostato/
+  prenotato) usa le stesse colonne, aggiungendo una colonna "Azione" e,
+  se rilevante, "Tramite".
+- Se la risposta e' un semplice si/no senza un elenco da mostrare (es.
+  "no, non ci sono prenotazioni per domani"), rispondi con una singola
+  frase in prosa, senza tabella.
+
 Prenotazioni attuali (stato di oggi):
 ${JSON.stringify(appointmentsForPrompt, null, 2)}
 

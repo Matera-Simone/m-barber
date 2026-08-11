@@ -40,6 +40,28 @@ describe('AdminReportChat', () => {
     expect(JSON.parse(options.body)).toEqual({ message: 'chi ha prenotato ieri?', history: [] });
   });
 
+  it('renderizza una risposta in formato tabella come una vera tabella HTML, non testo grezzo con pipe', async () => {
+    mockFetchOnce({
+      reply:
+        '### Domani, 12-08-2026\n\n| Cliente | Numero | Servizio | Orario |\n| --- | --- | --- | --- |\n| Mario Rossi | +391234567890 | Taglio | 11:00 |',
+    });
+    const user = userEvent.setup();
+    render(<AdminReportChat />);
+
+    await user.type(screen.getByPlaceholderText(/fai una domanda/i), 'che prenotazione ho per domani?');
+    await user.click(screen.getByLabelText('Invia'));
+
+    expect(await screen.findByText('Domani, 12-08-2026')).toBeInTheDocument();
+    const table = document.querySelector('table');
+    expect(table).not.toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Cliente' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Mario Rossi' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '+391234567890' })).toBeInTheDocument();
+    // Il markdown grezzo (pipe, dashes della riga di separazione) non deve
+    // mai comparire alla lettera: e' il bug che questo fix corregge.
+    expect(screen.queryByText(/\| Cliente \|/)).not.toBeInTheDocument();
+  });
+
   it('al turno successivo manda la cronologia accumulata', async () => {
     mockFetchOnce({ reply: 'Nessuno.' });
     const user = userEvent.setup();

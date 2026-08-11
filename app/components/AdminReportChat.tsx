@@ -2,10 +2,56 @@
 
 import { Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { parseReportMarkdown, type ReportBlock } from '@/lib/reportMarkdown';
 
 interface Message {
   role: 'user' | 'model';
   text: string;
+}
+
+// Le risposte del modello (mai i messaggi dell'utente, sempre testo
+// semplice) seguono il formato richiesto nel prompt di lib/adminReport.ts
+// (intestazione + tabella GFM per gli elenchi di prenotazioni): senza
+// questo rendering, il cliente vedrebbe il markdown grezzo alla lettera
+// (asterischi, pipe) invece di una tabella vera.
+function ReportBlockView({ block }: { block: ReportBlock }) {
+  if (block.type === 'heading') {
+    return <p className="font-heading text-sm text-ink">{block.text}</p>;
+  }
+
+  if (block.type === 'table') {
+    return (
+      <div className="overflow-x-auto rounded-lg border border-hairline/60">
+        <table className="w-full min-w-max text-xs">
+          <thead>
+            <tr className="bg-hairline/30">
+              {block.headers.map((header, index) => (
+                <th
+                  key={index}
+                  className="whitespace-nowrap px-2 py-1.5 text-left font-semibold text-ink/70"
+                >
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row, rowIndex) => (
+              <tr key={rowIndex} className={rowIndex % 2 === 1 ? 'bg-hairline/10' : ''}>
+                {row.map((cell, cellIndex) => (
+                  <td key={cellIndex} className="whitespace-nowrap px-2 py-1.5 text-ink">
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return <p>{block.text}</p>;
 }
 
 /**
@@ -70,11 +116,17 @@ export default function AdminReportChat() {
         {messages.map((message, index) => (
           <div
             key={index}
-            className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
-              message.role === 'user' ? 'ml-auto bg-rust text-white' : 'bg-hairline/40 text-ink'
+            className={`rounded-lg px-3 py-2 text-sm ${
+              message.role === 'user'
+                ? 'ml-auto max-w-[85%] bg-rust text-white'
+                : 'max-w-full space-y-1.5 bg-hairline/40 text-ink'
             }`}
           >
-            {message.text}
+            {message.role === 'user'
+              ? message.text
+              : parseReportMarkdown(message.text).map((block, blockIndex) => (
+                  <ReportBlockView key={blockIndex} block={block} />
+                ))}
           </div>
         ))}
         {sending && (

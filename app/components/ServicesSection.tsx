@@ -5,7 +5,16 @@ import type { ServiceRecord } from '@/lib/services';
 // automaticamente l'intera pagina quando si tocca un input — bug reale
 // verificato.
 const inputClassName =
-  'mt-1 block rounded-lg border border-hairline bg-paper px-3 py-1.5 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-1.5 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+// Bug reale riprodotto: il contenitore del campo Nome era un div senza
+// larghezza propria dentro un flex senza flex-grow — w-full sull'input
+// non aveva una larghezza definita a cui riferirsi e l'input sforava
+// fuori dalla card. flex-1 sul contenitore gli da' una larghezza vera
+// (quella che il flex gli assegna), cosi' w-full la riempie per davvero
+// invece di ricadere sulla dimensione intrinseca del browser.
+const nameFieldClassName = 'min-w-[10rem] flex-1';
+const durationInputClassName =
+  'mt-1 block w-28 rounded-lg border border-hairline bg-paper px-3 py-1.5 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
 const fieldLabelClassName = 'block text-xs font-medium text-ink/60';
 
 export default function ServicesSection({ services }: { services: ServiceRecord[] }) {
@@ -19,9 +28,9 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
             <li key={service.id} className="flex flex-wrap items-end gap-3 p-5 sm:p-6">
               <form
                 action={updateServiceAction.bind(null, service.id)}
-                className="flex flex-wrap items-end gap-3"
+                className="flex flex-1 flex-wrap items-end gap-3"
               >
-                <div>
+                <div className={nameFieldClassName}>
                   <label htmlFor={`name-${service.id}`} className={fieldLabelClassName}>
                     Nome
                   </label>
@@ -45,7 +54,7 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
                     min={1}
                     defaultValue={service.durationMinutes}
                     required
-                    className={`${inputClassName} w-28`}
+                    className={durationInputClassName}
                   />
                 </div>
                 <button
@@ -72,7 +81,7 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
         action={createServiceAction}
         className="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-hairline p-5 sm:p-6"
       >
-        <div>
+        <div className={nameFieldClassName}>
           <label htmlFor="new-service-name" className={fieldLabelClassName}>
             Nuovo servizio
           </label>
@@ -96,7 +105,7 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
             min={1}
             placeholder="30"
             required
-            className={`${inputClassName} w-28`}
+            className={durationInputClassName}
           />
         </div>
         <button

@@ -47,6 +47,16 @@ describe('askAdminReport', () => {
     expect(mockChatsCreate).not.toHaveBeenCalled();
   });
 
+  it('bug corretto: il prompt include la data di oggi, senza la quale il modello non distingue passato e futuro', async () => {
+    mockSendMessage.mockResolvedValue({ text: 'risposta' });
+
+    await askAdminReport([], 'che prenotazione ho per domani?');
+
+    const createArgs = mockChatsCreate.mock.calls[0][0];
+    expect(createArgs.config.systemInstruction).toContain('Oggi e\'');
+    expect(createArgs.config.systemInstruction).toContain(BUSINESS.timezone);
+  });
+
   it('include gli eventi recenti (tradotti in etichette leggibili) nel system prompt', async () => {
     mockListRecentAppointmentEvents.mockResolvedValue([
       {

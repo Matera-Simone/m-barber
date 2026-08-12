@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Inter, JetBrains_Mono, Zilla_Slab } from 'next/font/google';
 import RegisterServiceWorker from './components/RegisterServiceWorker';
+import SplashScreen from './components/SplashScreen';
 
 const zillaSlab = Zilla_Slab({
   subsets: ['latin'],
@@ -33,6 +34,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'AI Receptionist',
   description: 'Prototipo — assistente di prenotazione via WhatsApp',
+  manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     title: 'Receptionist',
@@ -47,6 +49,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="it" className={`${zillaSlab.variable} ${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="bg-paper font-sans text-ink antialiased">
+        <SplashScreen />
         <RegisterServiceWorker />
         {children}
       </body>

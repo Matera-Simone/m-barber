@@ -1,15 +1,16 @@
-import manifest from '@/app/manifest';
+import { GET } from '@/app/manifest.webmanifest/route';
 
-describe('manifest', () => {
-  it('descrive una PWA installabile senza cache offline (nessun service worker dichiarato qui)', () => {
-    const result = manifest();
+describe('GET /manifest.webmanifest', () => {
+  it('descrive una PWA installabile senza cache offline (nessun service worker dichiarato qui)', async () => {
+    const response = GET();
+    const body = await response.json();
 
-    expect(result).toEqual({
+    expect(body).toEqual({
       name: 'AI Receptionist — Configurazione',
       short_name: 'Receptionist',
       start_url: '/',
       display: 'standalone',
-      background_color: '#15181B',
+      background_color: '#FFFFFF',
       theme_color: '#15181B',
       icons: [
         { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },

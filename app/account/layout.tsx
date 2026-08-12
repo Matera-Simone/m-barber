@@ -1,17 +1,33 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import AccountManifestLink from '@/app/components/AccountManifestLink';
 
-// Copre login/registrati/dashboard/prenota con un solo montaggio dello
-// scambio del link del manifest (vedi AccountManifestLink): un cliente
-// puo' installare la PWA da qualunque di queste pagine, non solo dalla
-// dashboard. Nessun'altra chrome qui — l'hamburger/sidebar restano solo
+// Bug reale segnalato da un cliente su iPhone: installando la PWA da
+// /account, l'icona apriva sempre il login del PROFESSIONISTA. Causa:
+// con la root su app/manifest.ts (convenzione speciale di Next.js),
+// questo campo veniva ignorato — il fix precedente (AccountManifestLink,
+// uno scambio del <link rel="manifest"> via DOM subito dopo l'hydration)
+// funzionava su Chrome/Android (che rivaluta l'installabilita' quando il
+// link cambia) ma non su Safari, che legge il manifest dalla risposta
+// HTML del primo caricamento — sempre quello (sbagliato) della root, mai
+// arrivando a vedere lo scambio lato client. Sostituita la convenzione
+// file con un route handler esplicito (vedi app/manifest.webmanifest/
+// route.ts): senza quella convenzione, questo campo "manifest" viene
+// rispettato normalmente, gia' nell'HTML servito dal server.
+export const metadata: Metadata = {
+  manifest: '/account/manifest.webmanifest',
+  // Sovrascrive interamente l'appleWebApp della root, stesso motivo di
+  // app/chat/layout.tsx: senza questo, l'icona installata su iPhone da
+  // /account avrebbe l'etichetta "Receptionist" della dashboard admin.
+  appleWebApp: {
+    capable: true,
+    title: 'Account',
+    statusBarStyle: 'default',
+  },
+};
+
+// Nessun'altra chrome qui — l'hamburger/sidebar restano solo
 // nell'area autenticata (AccountShell, montato dalle singole pagine
 // dashboard/prenota), login e registrati devono restare pagine semplici.
 export default function AccountLayout({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <AccountManifestLink />
-      {children}
-    </>
-  );
+  return <>{children}</>;
 }

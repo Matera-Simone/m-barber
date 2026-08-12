@@ -1,18 +1,21 @@
 import { NextResponse } from 'next/server';
 
 // Manifest dedicato all'area cliente (/account), separato da quello
-// della dashboard admin (app/manifest.ts, start_url "/"): un cliente che
-// installa una qualunque pagina sotto /account da home screen (login,
-// registrazione, dashboard, prenotazione) deve riaprire /account, non la
-// dashboard del professionista — bug reale confermato dal vivo: senza
-// questo manifest, l'icona installata apriva "/" e il middleware
-// admin (correttamente, dal suo punto di vista) reindirizzava al login
-// del PROFESSIONISTA, non a quello del cliente. Stesso motivo di scope
-// diverso gia' applicato a /chat.
+// della dashboard admin (app/manifest.webmanifest/route.ts, start_url
+// "/"): un cliente che installa una qualunque pagina sotto /account da
+// home screen (login, registrazione, dashboard, prenotazione) deve
+// riaprire /account, non la dashboard del professionista — bug reale
+// confermato dal vivo (due volte, per due cause diverse): la prima
+// senza questo manifest (icona installata che apriva "/", rediretta dal
+// middleware al login del professionista); la seconda perche' Safari su
+// iPhone leggeva comunque il manifest della root al momento
+// dell'installazione — vedi il commento in app/account/layout.tsx.
 //
 // Route handler invece della convenzione speciale manifest.ts di
-// Next.js (che si applica alla directory app radice): qui serve un
-// secondo manifest, distinto, per un intero sotto-albero di pagine.
+// Next.js (che si applica solo alla directory app radice, e comunque
+// impedirebbe a qualunque layout figlio di sovrascrivere il proprio
+// <link rel="manifest">): qui serve un secondo manifest, distinto, per
+// un intero sotto-albero di pagine.
 export function GET() {
   return NextResponse.json(
     {
@@ -21,7 +24,9 @@ export function GET() {
       start_url: '/account',
       scope: '/account',
       display: 'standalone',
-      background_color: '#15181B',
+      // Bianco, non il colore reale dell'app (#15181B): vedi lo stesso
+      // commento in app/manifest.webmanifest/route.ts.
+      background_color: '#FFFFFF',
       theme_color: '#15181B',
       icons: [
         { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },

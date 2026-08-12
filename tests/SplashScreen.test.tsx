@@ -20,6 +20,15 @@ describe('SplashScreen', () => {
     expect(container.querySelector('[aria-hidden="true"]')).toBeInTheDocument();
   });
 
+  it('bug reale corretto: il contenitore e bianco e opaco fin dal primissimo render, prima che qualunque timer scatti (mai un flash dello sfondo scuro dietro)', () => {
+    const { container } = render(<SplashScreen />);
+
+    const overlay = container.querySelector('[aria-hidden="true"]');
+    expect(overlay).toHaveClass('bg-white');
+    expect(overlay).toHaveClass('opacity-100');
+    expect(overlay).not.toHaveClass('opacity-0');
+  });
+
   it('si rimuove dal DOM da sola dopo la transizione, senza restare per sempre', () => {
     const { container } = render(<SplashScreen />);
 

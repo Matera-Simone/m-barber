@@ -16,6 +16,17 @@ const FADE_MS = 350;
  * layout: React non ri-monta il layout radice durante la navigazione
  * client-side fra pagine, quindi compare solo all'avvio effettivo
  * (icona da home screen, refresh), non a ogni cambio pagina.
+ *
+ * Bug reale segnalato dal vivo: lo sfondo del CONTENITORE partiva da
+ * opacity-0 (per poi salire a 100 una volta montato l'effetto) — nel
+ * primo istante, prima che l'hydration di React finisse di eseguire
+ * l'effetto, il contenitore era li' ma invisibile, lasciando vedere lo
+ * sfondo scuro reale del <body> (bg-paper) dietro di lui. Risultato:
+ * un flash nero visibile prima del bianco, l'opposto di quanto voluto.
+ * Il contenitore ora e' bianco e opaco fin dal primissimo render (anche
+ * lato server, prima di qualunque JS): solo il LOGO al suo interno
+ * anima l'ingresso, mai lo sfondo — cosi' non c'e' mai nulla dietro da
+ * lasciare intravedere.
  */
 export default function SplashScreen() {
   const [phase, setPhase] = useState<Phase>('entering');
@@ -37,11 +48,9 @@ export default function SplashScreen() {
     <div
       aria-hidden="true"
       className={`fixed inset-0 z-[100] flex items-center justify-center bg-white transition-opacity ease-out ${
-        phase === 'entering' ? 'opacity-0 duration-0' : ''
-      } ${phase === 'visible' ? 'opacity-100 duration-300' : ''} ${
-        phase === 'leaving' ? 'pointer-events-none opacity-0 duration-300' : ''
+        phase === 'leaving' ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
-      style={{ transitionDuration: phase === 'leaving' ? `${FADE_MS}ms` : undefined }}
+      style={{ transitionDuration: `${FADE_MS}ms` }}
     >
       <Image
         src="/icon-512.png"
@@ -49,8 +58,8 @@ export default function SplashScreen() {
         width={128}
         height={128}
         priority
-        className={`h-32 w-32 transition-transform ease-out ${
-          phase === 'entering' ? 'scale-90' : 'scale-100'
+        className={`h-32 w-32 transition-all ease-out ${
+          phase === 'entering' ? 'scale-90 opacity-0' : 'scale-100 opacity-100'
         }`}
         style={{ transitionDuration: '300ms' }}
       />

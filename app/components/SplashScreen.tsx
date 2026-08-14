@@ -27,6 +27,16 @@ const FADE_MS = 350;
  * lato server, prima di qualunque JS): solo il LOGO al suo interno
  * anima l'ingresso, mai lo sfondo — cosi' non c'e' mai nulla dietro da
  * lasciare intravedere.
+ *
+ * Il logo e' grande apposta (non un-icona piccola): questa schermata
+ * subentra a quella nativa del sistema operativo (splash pre-contenuto,
+ * fuori dal nostro controllo — vedi CLAUDE.md/conversazione), che
+ * mostra il logo a dimensione grande. Un logo piccolo qui avrebbe
+ * prodotto uno "scatto" visibile nel cambio di dimensione esattamente
+ * nell'istante dell'aggancio fra le due schermate — bug reale segnalato
+ * dal vivo. Le dimensioni sono relative al viewport (non un pixel
+ * fisso) per restare proporzionate a schermi di dimensioni diverse,
+ * con un tetto massimo per non diventare assurde su tablet/desktop.
  */
 export default function SplashScreen() {
   const [phase, setPhase] = useState<Phase>('entering');
@@ -55,10 +65,10 @@ export default function SplashScreen() {
       <Image
         src="/icon-512.png"
         alt=""
-        width={128}
-        height={128}
+        width={280}
+        height={280}
         priority
-        className={`h-32 w-32 transition-all ease-out ${
+        className={`h-[60vw] w-[60vw] max-h-[280px] max-w-[280px] transition-all ease-out ${
           phase === 'entering' ? 'scale-90 opacity-0' : 'scale-100 opacity-100'
         }`}
         style={{ transitionDuration: '300ms' }}

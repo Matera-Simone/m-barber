@@ -24,9 +24,16 @@ describe('SplashScreen', () => {
     const { container } = render(<SplashScreen />);
 
     const overlay = container.querySelector('[aria-hidden="true"]');
-    expect(overlay).toHaveClass('bg-white');
+    expect(overlay).toHaveClass('bg-[#fefefe]');
     expect(overlay).toHaveClass('opacity-100');
     expect(overlay).not.toHaveClass('opacity-0');
+  });
+
+  it('bug reale corretto: lo sfondo del contenitore combacia esattamente con lo sfondo di icon-512.png (#fefefe, non il bianco puro di Tailwind), altrimenti si vede un riquadro attorno al logo', () => {
+    const { container } = render(<SplashScreen />);
+
+    const overlay = container.querySelector('[aria-hidden="true"]');
+    expect(overlay).not.toHaveClass('bg-white');
   });
 
   it('si rimuove dal DOM da sola dopo la transizione, senza restare per sempre', () => {

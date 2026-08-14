@@ -37,6 +37,14 @@ const FADE_MS = 350;
  * dal vivo. Le dimensioni sono relative al viewport (non un pixel
  * fisso) per restare proporzionate a schermi di dimensioni diverse,
  * con un tetto massimo per non diventare assurde su tablet/desktop.
+ *
+ * Bug reale segnalato dal vivo: si vedeva un riquadro attorno al logo.
+ * Causa: icon-512.png non ha uno sfondo bianco puro (#FFFFFF) ma
+ * #FEFEFE — un solo valore di differenza, impercettibile da solo, ma
+ * visibile come un bordo netto nel punto esatto dove l'immagine incontra
+ * lo sfondo bianco vero (bg-white) del contenitore. Il contenitore ora
+ * usa lo stesso colore esatto dell'angolo dell'immagine, non il bianco
+ * puro di Tailwind, cosi' l'immagine si fonde nello sfondo senza cuciture.
  */
 export default function SplashScreen() {
   const [phase, setPhase] = useState<Phase>('entering');
@@ -57,7 +65,7 @@ export default function SplashScreen() {
   return (
     <div
       aria-hidden="true"
-      className={`fixed inset-0 z-[100] flex items-center justify-center bg-white transition-opacity ease-out ${
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-[#fefefe] transition-opacity ease-out ${
         phase === 'leaving' ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
       style={{ transitionDuration: `${FADE_MS}ms` }}

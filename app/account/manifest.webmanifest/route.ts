@@ -19,8 +19,8 @@ import { NextResponse } from 'next/server';
 export function GET() {
   return NextResponse.json(
     {
-      name: 'Il tuo account',
-      short_name: 'Account',
+      name: 'M-Barber App',
+      short_name: 'M-Barber App',
       start_url: '/account',
       scope: '/account',
       display: 'standalone',

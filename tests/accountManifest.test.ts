@@ -19,4 +19,12 @@ describe('GET /account/manifest.webmanifest', () => {
       { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
     ]);
   });
+
+  it('si chiama "M-Barber App", come la dashboard admin (richiesta esplicita)', async () => {
+    const response = GET();
+    const body = await response.json();
+
+    expect(body.name).toBe('M-Barber App');
+    expect(body.short_name).toBe('M-Barber App');
+  });
 });

@@ -1,13 +1,13 @@
 import { toDayKey } from './dateFormat';
 import {
   RECENT_APPOINTMENTS_COLUMNS,
-  RECENT_APPOINTMENTS_LIMIT,
   mapRecentAppointmentRow,
+  todayRangeIso,
   type RecentAppointmentItem,
 } from './recentAppointments';
 import { supabase } from './supabase';
 
-export { RECENT_APPOINTMENTS_LIMIT, type RecentAppointmentItem };
+export { type RecentAppointmentItem };
 
 const APPOINTMENTS_TABLE = 'appointments';
 
@@ -262,34 +262,42 @@ export async function listConfirmedAppointments(businessId: string): Promise<App
 }
 
 /**
- * A differenza di listConfirmedAppointments (pensata per l'agenda, ordinata
- * per orario dell'appuntamento), questa serve al riquadro "cosa e' appena
- * successo" della dashboard: ordinata per updated_at decrescente, cosi' una
- * prenotazione appena creata, spostata o cancellata sale sempre in cima,
- * indipendentemente da quando e' effettivamente l'appuntamento.
+ * A differenza di listConfirmedAppointments (pensata per l'agenda completa
+ * su piu' giorni), questa serve al riquadro "Agenda" della dashboard:
+ * SOLO gli appuntamenti di oggi (nel fuso del salone), ordinati per
+ * orario crescente — una vera agenda del giorno, non un elenco arbitrario.
  *
- * Deliberatamente NON piu' filtrata su status='confirmed' (bug reale
- * corretto): una cancellazione — dal cestino del cliente in /account o da
- * quello dell'admin che corregge un disallineamento con Calendar — deve
- * restare visibile qui, non sparire di scatto dalla lista senza lasciare
- * traccia. Il pannello mostra la riga con un trattamento distinto
+ * Bug reale segnalato dal vivo: la versione precedente ordinava per
+ * updated_at decrescente con un limite fisso, senza alcun filtro sulla
+ * data — una cancellazione di giorni prima restava visibile in cima
+ * finche' non veniva superata da eventi piu' recenti. Nessun limite qui:
+ * e' gia' delimitata a un solo giorno, un tetto arbitrario non avrebbe
+ * senso (e nasconderebbe appuntamenti veri in un giorno pieno).
+ *
+ * Deliberatamente NON filtrata su status='confirmed': una cancellazione
+ * di oggi — dal cestino del cliente in /account o da quello dell'admin
+ * che corregge un disallineamento con Calendar — deve restare visibile
+ * qui, non sparire di scatto dalla lista senza lasciare traccia. Il
+ * pannello mostra la riga con un trattamento distinto
  * (RecentAppointments.tsx) invece di nasconderla: altrimenti l'unico modo
  * per il professionista di accorgersi di una cancellazione sarebbe avere
  * la dashboard aperta nell'istante esatto in cui avviene.
  */
-export async function listRecentAppointments(
+export async function listTodayAppointments(
   businessId: string,
-  limit: number
+  timezone: string
 ): Promise<RecentAppointmentItem[]> {
+  const { startIso, endIso } = todayRangeIso(timezone);
   const { data, error } = await supabase
     .from(APPOINTMENTS_TABLE)
     .select(RECENT_APPOINTMENTS_COLUMNS)
     .eq('business_id', businessId)
-    .order('updated_at', { ascending: false })
-    .limit(limit);
+    .gte('start_time', startIso)
+    .lt('start_time', endIso)
+    .order('start_time', { ascending: true });
 
   if (error) {
-    console.error('Errore nel caricare le prenotazioni recenti su Supabase:', error);
+    console.error('Errore nel caricare gli appuntamenti di oggi su Supabase:', error);
     return [];
   }
 

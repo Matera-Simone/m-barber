@@ -6,6 +6,8 @@
 // client). Bug reale riprodotto: "Error: supabaseKey is required" in
 // browser, prima di questa separazione.
 
+import { toDayKey, zonedTimeToUtcMillis } from './dateFormat';
+
 export interface RecentAppointmentItem {
   id: string;
   serviceName: string;
@@ -18,10 +20,27 @@ export interface RecentAppointmentItem {
   status: 'confirmed' | 'cancelled';
 }
 
-// Numero di righe mostrate dal riquadro "vivo" della dashboard: condiviso
-// tra il render iniziale server-side e il refetch lato client dopo un
-// evento Realtime, cosi' le due chiamate restano sempre coerenti tra loro.
-export const RECENT_APPOINTMENTS_LIMIT = 5;
+// Confine [inizio, fine) del giorno "oggi" nel fuso del salone, in UTC:
+// bug reale segnalato dal vivo, il riquadro "vivo" della dashboard
+// mostrava le ultime N righe toccate a prescindere dalla data (poteva
+// restare visibile per giorni una cancellazione vecchia). Condiviso tra
+// il fetch server-side (lib/appointments.ts, service role) e il refetch
+// lato client dopo un evento Realtime (RecentAppointments, anon key +
+// RLS): la stessa identica definizione di "oggi" in entrambi i posti,
+// mai due calcoli che potrebbero divergere. toDayKey formatta l'istante
+// "adesso + 24h reali" nel fuso del salone per ottenere la data di
+// domani: funziona anche a cavallo dell'ora legale, perche' e' solo una
+// formattazione di calendario (mai ambigua), non un'aritmetica su un
+// orario di parete.
+export function todayRangeIso(timezone: string): { startIso: string; endIso: string } {
+  const now = new Date();
+  const todayKey = toDayKey(now, timezone);
+  const tomorrowKey = toDayKey(new Date(now.getTime() + 24 * 60 * 60 * 1000), timezone);
+  return {
+    startIso: new Date(zonedTimeToUtcMillis(todayKey, '00:00', timezone)).toISOString(),
+    endIso: new Date(zonedTimeToUtcMillis(tomorrowKey, '00:00', timezone)).toISOString(),
+  };
+}
 
 // Stesse colonne per il render server-side (lib/appointments.ts, service
 // role) e per il refetch lato client dopo un evento Realtime
@@ -53,7 +72,7 @@ export function mapRecentAppointmentRow(row: {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     // 'confirmed' e 'cancelled' sono gli unici due status che questo
-    // riquadro mostra (vedi il filtro rimosso in listRecentAppointments):
+    // riquadro mostra (vedi il filtro rimosso in listTodayAppointments):
     // qualunque altro valore ricadrebbe qui su 'cancelled', ma non
     // dovrebbe mai accadere nella pratica.
     status: row.status === 'confirmed' ? 'confirmed' : 'cancelled',

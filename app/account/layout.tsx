@@ -15,12 +15,13 @@ import type { ReactNode } from 'react';
 // rispettato normalmente, gia' nell'HTML servito dal server.
 export const metadata: Metadata = {
   manifest: '/account/manifest.webmanifest',
-  // Sovrascrive interamente l'appleWebApp della root, stesso motivo di
-  // app/chat/layout.tsx: senza questo, l'icona installata su iPhone da
-  // /account avrebbe l'etichetta "Receptionist" della dashboard admin.
+  // Stesso nome della dashboard admin (richiesta esplicita): qui non e'
+  // per ereditarieta' dalla root, e' impostato di proposito anche qui —
+  // se un domani i due nomi dovessero tornare a divergere, questo campo
+  // e' gia' il punto giusto dove cambiarlo per /account.
   appleWebApp: {
     capable: true,
-    title: 'Account',
+    title: 'M-Barber App',
     statusBarStyle: 'default',
   },
 };

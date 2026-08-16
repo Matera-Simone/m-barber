@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { askAdminReport } from '@/lib/adminReport';
 import { adminReportRequestSchema } from '@/lib/schemas';
 
-// Stesso motivo di maxDuration su /api/webchat: la chiamata a Gemini con
-// l'intero elenco di eventi nel prompt puo' richiedere piu' del tetto di
-// default (10s sul piano Hobby).
+// Stesso motivo di maxDuration su /api/whatsapp/webhook: la chiamata a
+// Gemini con l'intero elenco di eventi nel prompt puo' richiedere piu'
+// del tetto di default (10s sul piano Hobby).
 export const maxDuration = 30;
 
 /**

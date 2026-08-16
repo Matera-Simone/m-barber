@@ -9,23 +9,22 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // dal login del professionista. /manifest.webmanifest e le icone devono
 // restare raggiungibili anche da chi non ha ancora fatto login: e'
 // il browser stesso a leggerli per proporre l'installazione della PWA,
-// non il professionista autenticato. /chat e /api/webchat sono il canale
-// pubblico rivolto ai clienti (QR in salone, link condiviso): non hanno
-// nulla a che fare con la dashboard del professionista, restano
-// raggiungibili senza sessione esattamente come il webhook WhatsApp.
-// /services (immagini delle illustrazioni servizio) e' sotto lo stesso
-// cancello per lo stesso motivo delle icone PWA: e' il browser stesso a
-// richiederle come risorsa statica, non un professionista autenticato —
-// e la sessione cliente (/account/*) e' comunque un cancello del tutto
-// separato da questo (vedi sotto), quindi senza questa whitelist il
-// caricamento fallirebbe anche per un cliente gia' loggato nell'area
-// account. Bug reale trovato dal vivo: senza questa riga, la richiesta
-// dell'immagine veniva rediretta a /login (redirect 307), non un 404.
+// non il professionista autenticato. /services (immagini delle
+// illustrazioni servizio) e' sotto lo stesso cancello per lo stesso
+// motivo delle icone PWA: e' il browser stesso a richiederle come
+// risorsa statica, non un professionista autenticato — e la sessione
+// cliente (/account/*) e' comunque un cancello del tutto separato da
+// questo (vedi sotto), quindi senza questa whitelist il caricamento
+// fallirebbe anche per un cliente gia' loggato nell'area account. Bug
+// reale trovato dal vivo: senza questa riga, la richiesta dell'immagine
+// veniva rediretta a /login (redirect 307), non un 404.
+//
+// /chat e /api/webchat (canale pubblico via QR/link condiviso, separato
+// dall'area cliente /account) sono stati rimossi: mai stati messi in
+// circolazione, l'area cliente installabile resta solo /account.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
-  '/chat',
-  '/api/webchat',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',

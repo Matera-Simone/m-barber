@@ -128,9 +128,9 @@ export function normalizePhone(raw: string): string {
 }
 
 // Validazione minima indispensabile (non un parsing E.164 completo):
-// solo un controllo di lunghezza sulle cifre, condiviso tra la pagina
-// chat client e la route API che la riceve.
-export const webchatPhoneSchema = z
+// solo un controllo di lunghezza sulle cifre, condiviso da login e
+// registrazione cliente (/account).
+export const phoneSchema = z
   .string()
   .transform(normalizePhone)
   .refine((digits) => digits.length >= PHONE_MIN_DIGITS && digits.length <= PHONE_MAX_DIGITS, {
@@ -142,7 +142,7 @@ export const webchatPhoneSchema = z
 // non costa nulla in piu' da rifiutare — non e' quello a distinguere
 // questo schema da clientRegisterFormSchema sotto, e' l'assenza del nome.
 export const clientAuthFormSchema = z.object({
-  phone: webchatPhoneSchema,
+  phone: phoneSchema,
   password: z.string().min(8, 'La password deve avere almeno 8 caratteri'),
 });
 
@@ -152,19 +152,12 @@ export type ClientAuthFormValues = z.infer<typeof clientAuthFormSchema>;
 // singola prenotazione — va raccolto qui, in un unico form con numero e
 // password, non in un passo successivo del flusso di prenotazione.
 export const clientRegisterFormSchema = z.object({
-  phone: webchatPhoneSchema,
+  phone: phoneSchema,
   password: z.string().min(8, 'La password deve avere almeno 8 caratteri'),
   name: z.string().trim().min(1, 'Il nome è obbligatorio'),
 });
 
 export type ClientRegisterFormValues = z.infer<typeof clientRegisterFormSchema>;
-
-export const webchatMessageSchema = z.object({
-  phone: webchatPhoneSchema,
-  message: z.string().trim().min(1, 'Il messaggio non può essere vuoto'),
-});
-
-export type WebchatMessageInput = z.infer<typeof webchatMessageSchema>;
 
 // Il resoconto admin non ha una sessione persistita lato server (nessun
 // numero di telefono a fare da chiave, e' un solo professionista): il

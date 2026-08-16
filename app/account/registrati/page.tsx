@@ -8,9 +8,8 @@ import { useRouter } from 'next/navigation';
 import { clientRegisterFormSchema, type ClientRegisterFormValues } from '@/lib/schemas';
 import { registerClientAction } from '../actions';
 
-// Stesse classi del login admin (app/login/page.tsx) e del gate telefono
-// della chat (app/chat/page.tsx): text-base sotto sm per lo stesso motivo
-// (iOS Safari zooma sotto i 16px).
+// Stesse classi del login admin (app/login/page.tsx): text-base sotto sm
+// per lo stesso motivo (iOS Safari zooma sotto i 16px).
 const inputClassName =
   'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
 const labelClassName = 'block text-sm font-medium text-ink/80';

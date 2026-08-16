@@ -57,7 +57,7 @@ describe('RegistratiPage', () => {
     await user.click(screen.getByRole('button', { name: /crea account/i }));
 
     await waitFor(() => {
-      // zodResolver applica gia' la transform di webchatPhoneSchema
+      // zodResolver applica gia' la transform di phoneSchema
       // (normalizePhone) prima di chiamare onSubmit: il numero arriva qui
       // gia' normalizzato, non nella forma grezza digitata.
       expect(mockRegisterClientAction).toHaveBeenCalledWith({

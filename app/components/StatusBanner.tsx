@@ -1,4 +1,3 @@
-import { formatRelativeTime } from '@/lib/dateFormat';
 import type { SystemStatus } from '@/lib/systemStatus';
 
 function Indicator({ ok, label }: { ok: boolean; label: string }) {
@@ -17,22 +16,10 @@ function Indicator({ ok, label }: { ok: boolean; label: string }) {
   );
 }
 
-export default function StatusBanner({
-  status,
-  timezone,
-}: {
-  status: SystemStatus;
-  timezone: string;
-}) {
+export default function StatusBanner({ status }: { status: SystemStatus }) {
   return (
     <div className="flex flex-wrap gap-x-8 gap-y-3">
       <Indicator ok={status.calendarConnected} label="Google Calendar collegato" />
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-ink/60">Ultimo messaggio ricevuto:</span>
-        <span className="text-sm font-medium text-ink">
-          {formatRelativeTime(status.lastMessageAt, timezone)}
-        </span>
-      </div>
     </div>
   );
 }

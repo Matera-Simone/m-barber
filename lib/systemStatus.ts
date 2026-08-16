@@ -1,9 +1,7 @@
 import { checkCalendarConnection, type CalendarClient } from './calendar';
-import { getLastProcessedMessageAt } from './processedMessages';
 
 export interface SystemStatus {
   calendarConnected: boolean;
-  lastMessageAt: string | null;
 }
 
 // Timeout breve sui due controlli che chiamano un'API esterna vera
@@ -38,11 +36,14 @@ function withTimeout(promise: Promise<boolean>, ms: number): Promise<boolean> {
 // uso in questa fase): checkWhatsAppConnection resta in lib/whatsapp.ts,
 // va solo reintrodotta qui e nell'Indicator di StatusBanner quando si
 // riprende a usare quel canale.
+//
+// "Ultimo messaggio ricevuto" rimosso allo stesso modo: tracciava messaggi
+// WhatsApp, che non arrivano piu' in questa fase — mostrarlo era fuorviante
+// (restava fermo a una data vecchia). getLastProcessedMessageAt resta
+// intatta in lib/processedMessages.ts, va solo richiamata qui quando si
+// riprende a usare quel canale.
 export async function getSystemStatus(calendar: CalendarClient): Promise<SystemStatus> {
-  const [calendarConnected, lastMessageAt] = await Promise.all([
-    withTimeout(checkCalendarConnection(calendar), STATUS_CHECK_TIMEOUT_MS),
-    getLastProcessedMessageAt(),
-  ]);
+  const calendarConnected = await withTimeout(checkCalendarConnection(calendar), STATUS_CHECK_TIMEOUT_MS);
 
-  return { calendarConnected, lastMessageAt };
+  return { calendarConnected };
 }

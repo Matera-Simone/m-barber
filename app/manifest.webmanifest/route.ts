@@ -7,16 +7,16 @@ import { NextResponse } from 'next/server';
 export function GET() {
   return NextResponse.json(
     {
-      name: 'AI Receptionist — Configurazione',
-      short_name: 'Receptionist',
+      name: 'M-Barber App',
+      short_name: 'M-Barber App',
       start_url: '/',
       display: 'standalone',
       // Bianco (non #15181B, il colore reale dell'app): questo campo
-      // colora solo lo splash screen nativo mostrato all'avvio, prima che
-      // il nostro SplashScreen in-app prenda il controllo — deve
-      // combinare con quello, non con lo sfondo scuro dell'app che si
-      // vede DOPO lo splash. theme_color resta scuro apposta: quello
-      // colora la UI del sistema MENTRE si usa l'app, che e' scura.
+      // colora solo lo splash screen nativo mostrato all'avvio, prima
+      // che il nostro contenuto inizi a caricare — deve restare
+      // consistente con quello, non con lo sfondo scuro dell'app che si
+      // vede DOPO. theme_color resta scuro apposta: quello colora la UI
+      // del sistema MENTRE si usa l'app, che e' scura.
       background_color: '#FFFFFF',
       theme_color: '#15181B',
       icons: [

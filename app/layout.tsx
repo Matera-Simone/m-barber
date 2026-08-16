@@ -3,7 +3,6 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Inter, JetBrains_Mono, Zilla_Slab } from 'next/font/google';
 import RegisterServiceWorker from './components/RegisterServiceWorker';
-import SplashScreen from './components/SplashScreen';
 
 const zillaSlab = Zilla_Slab({
   subsets: ['latin'],
@@ -37,7 +36,7 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
-    title: 'Receptionist',
+    title: 'M-Barber App',
     statusBarStyle: 'default',
   },
   icons: {
@@ -49,7 +48,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="it" className={`${zillaSlab.variable} ${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="bg-paper font-sans text-ink antialiased">
-        <SplashScreen />
         <RegisterServiceWorker />
         {children}
       </body>

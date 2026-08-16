@@ -6,8 +6,8 @@ describe('GET /manifest.webmanifest', () => {
     const body = await response.json();
 
     expect(body).toEqual({
-      name: 'AI Receptionist — Configurazione',
-      short_name: 'Receptionist',
+      name: 'M-Barber App',
+      short_name: 'M-Barber App',
       start_url: '/',
       display: 'standalone',
       background_color: '#FFFFFF',

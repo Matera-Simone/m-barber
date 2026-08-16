@@ -56,9 +56,10 @@ let queryResult: { data: unknown[] | null; error: { message: string } | null } =
   data: [],
   error: null,
 };
-const mockLimit = jest.fn(() => Promise.resolve(queryResult));
-const mockOrder = jest.fn(() => ({ limit: mockLimit }));
-const mockEqBusiness = jest.fn(() => ({ order: mockOrder }));
+const mockOrder = jest.fn(() => Promise.resolve(queryResult));
+const mockLt = jest.fn(() => ({ order: mockOrder }));
+const mockGte = jest.fn(() => ({ lt: mockLt }));
+const mockEqBusiness = jest.fn(() => ({ gte: mockGte }));
 const mockSelect = jest.fn(() => ({ eq: mockEqBusiness }));
 const mockFrom = jest.fn(() => ({ select: mockSelect }));
 
@@ -165,7 +166,9 @@ describe('RecentAppointments', () => {
     });
 
     expect(mockEqBusiness).toHaveBeenCalledWith('business_id', BUSINESS_ID);
-    expect(mockLimit).toHaveBeenCalledWith(5);
+    expect(mockGte).toHaveBeenCalledWith('start_time', expect.any(String));
+    expect(mockLt).toHaveBeenCalledWith('start_time', expect.any(String));
+    expect(mockOrder).toHaveBeenCalledWith('start_time', { ascending: true });
 
     const newRow = screen.getByText('Luca Bianchi').closest('li');
     const oldRow = screen.getByText('Maria Rossi').closest('li');
@@ -198,7 +201,7 @@ describe('RecentAppointments', () => {
     // Subito dopo l'evento la riga e' ancora nel DOM, marcata "in uscita":
     // il refetch autoritativo non e' ancora scattato.
     expect(screen.getByText('Maria Rossi').closest('li')).toHaveClass('animate-row-exit');
-    expect(mockLimit).not.toHaveBeenCalled();
+    expect(mockOrder).not.toHaveBeenCalled();
 
     // Timer reale, non finto: questo file non usa jest.useFakeTimers()
     // altrove (subscribe() e' async e si intreccia con microtask/act in un
@@ -208,7 +211,7 @@ describe('RecentAppointments', () => {
       await new Promise((resolve) => setTimeout(resolve, 1_800));
     });
 
-    expect(mockLimit).toHaveBeenCalledWith(5);
+    expect(mockOrder).toHaveBeenCalledWith('start_time', { ascending: true });
     expect(screen.queryByText('Maria Rossi')).not.toBeInTheDocument();
   });
 
@@ -270,5 +273,64 @@ describe('RecentAppointments', () => {
 
     expect(screen.getByLabelText('Segna come cancellata')).toBeInTheDocument();
     expect(screen.queryByText('Cancellato')).not.toBeInTheDocument();
+  });
+
+  it('riga a timeline: mostra l-orario di inizio e la durata calcolata da inizio/fine', () => {
+    render(
+      <RecentAppointments
+        initialItems={[
+          item({
+            id: 'appt-1',
+            startTime: '2026-08-01T10:00:00+02:00',
+            endTime: '2026-08-01T10:45:00+02:00',
+          }),
+        ]}
+        timezone={TIMEZONE}
+        businessId={BUSINESS_ID}
+      />
+    );
+
+    expect(screen.getByText('10:00')).toBeInTheDocument();
+    expect(screen.getByText('Taglio · 45 min')).toBeInTheDocument();
+  });
+
+  it('la barra di un appuntamento prenotato e verde', () => {
+    render(
+      <RecentAppointments
+        initialItems={[item({ id: 'appt-1', status: 'confirmed' })]}
+        timezone={TIMEZONE}
+        businessId={BUSINESS_ID}
+      />
+    );
+
+    const bar = document.querySelector('[aria-hidden="true"].w-\\[3px\\]');
+    expect(bar).toHaveClass('bg-moss');
+  });
+
+  it('la barra di un appuntamento cancellato e rossa attenuata, non verde', () => {
+    render(
+      <RecentAppointments
+        initialItems={[item({ id: 'appt-1', status: 'cancelled' })]}
+        timezone={TIMEZONE}
+        businessId={BUSINESS_ID}
+      />
+    );
+
+    const bar = document.querySelector('[aria-hidden="true"].w-\\[3px\\]');
+    expect(bar).toHaveClass('bg-brick/60');
+  });
+
+  it('separatore sottile tra le righe (divide-y sul contenitore), non un bordo per singola riga', () => {
+    render(
+      <RecentAppointments
+        initialItems={[item({ id: 'appt-1' }), item({ id: 'appt-2', clientName: 'Luca Bianchi' })]}
+        timezone={TIMEZONE}
+        businessId={BUSINESS_ID}
+      />
+    );
+
+    const list = screen.getByText('Maria Rossi').closest('ul');
+    expect(list).toHaveClass('divide-y');
+    expect(screen.getByText('Maria Rossi').closest('li')).not.toHaveClass('border');
   });
 });

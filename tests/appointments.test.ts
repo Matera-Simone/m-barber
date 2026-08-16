@@ -8,15 +8,24 @@ jest.mock('@/lib/supabase', () => {
   const mockLimit = jest.fn();
   const mockGt = jest.fn(() => ({ order: mockOrder }));
   // findActiveAppointments incatena .gt() prima di .order(); listConfirmedAppointments
-  // chiama .order() direttamente dopo il secondo .eq(); listRecentAppointments incatena
-  // anche .limit() dopo .order() — stesso mockOrder, tre percorsi diversi a valle.
+  // chiama .order() direttamente dopo il secondo .eq() — stesso mockOrder, due percorsi
+  // diversi a valle.
   const mockEqStatus = jest.fn(() => ({ gt: mockGt, order: mockOrder }));
-  // .order qui accanto a .eq: listRecentAppointments non filtra piu' per
-  // status (bug corretto, vedi CLAUDE.md), quindi chiama .order()
+  // mockOrderToday e' un mock DEDICATO (non il mockOrder condiviso sopra):
+  // listTodayAppointments lo chiama come ultimo passo dopo .gte().lt(), e
+  // deve risolvere direttamente la Promise, un contratto diverso da
+  // mockOrder (che a valle si aspetta ancora .limit() o e' gia' terminale
+  // per altri percorsi) — tenerli separati evita che una query si aspetti
+  // per errore la forma dell'altra.
+  const mockOrderToday = jest.fn();
+  const mockLt = jest.fn(() => ({ order: mockOrderToday }));
+  const mockGte = jest.fn(() => ({ lt: mockLt }));
+  // .order qui accanto a .eq/.gte: listTodayAppointments non filtra piu'
+  // per status (bug corretto, vedi CLAUDE.md), quindi chiama .gte()
   // direttamente dopo il solo .eq('business_id', ...) — un livello prima
   // di dove findActiveAppointments/listConfirmedAppointments incatenano
   // il secondo .eq('status', ...).
-  const mockEqPhone = jest.fn(() => ({ eq: mockEqStatus, order: mockOrder }));
+  const mockEqPhone = jest.fn(() => ({ eq: mockEqStatus, order: mockOrder, gte: mockGte }));
   const mockSelect = jest.fn(() => ({ eq: mockEqPhone }));
   const mockUpdateEq = jest.fn();
   const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
@@ -39,6 +48,9 @@ jest.mock('@/lib/supabase', () => {
       mockSelect,
       mockUpdateEq,
       mockUpdate,
+      mockGte,
+      mockLt,
+      mockOrderToday,
     },
   };
 });
@@ -50,10 +62,11 @@ import {
   hasActiveAppointmentOnDay,
   insertAppointment,
   listConfirmedAppointments,
-  listRecentAppointments,
+  listTodayAppointments,
   updateAppointmentTime,
 } from '@/lib/appointments';
 import type { AppointmentListItem } from '@/lib/appointments';
+import { todayRangeIso } from '@/lib/recentAppointments';
 
 const {
   mockFrom,
@@ -65,6 +78,9 @@ const {
   mockEqPhone,
   mockUpdateEq,
   mockUpdate,
+  mockGte,
+  mockLt,
+  mockOrderToday,
 } = jest.requireMock('@/lib/supabase').__mocks;
 
 describe('insertAppointment', () => {
@@ -644,17 +660,15 @@ describe('listConfirmedAppointments', () => {
   });
 });
 
-describe('listRecentAppointments', () => {
+describe('listTodayAppointments', () => {
+  const TIMEZONE = 'Europe/Rome';
+
   beforeEach(() => {
     jest.clearAllMocks();
-    // A differenza di listConfirmedAppointments/findActiveAppointments,
-    // qui .order() non e' il passo terminale: ritorna un oggetto con
-    // .limit(), che e' il vero terminale awaited dalla funzione.
-    mockOrder.mockReturnValue({ limit: mockLimit });
   });
 
-  it('ordina per updated_at decrescente e applica il limite, mappando anche created_at/updated_at', async () => {
-    mockLimit.mockResolvedValue({
+  it('filtra sul range di oggi nel fuso del salone (bug reale corretto: prima non filtrava affatto per data), ordina per start_time crescente, mappando anche created_at/updated_at', async () => {
+    mockOrderToday.mockResolvedValue({
       data: [
         {
           id: 'appt-1',
@@ -671,13 +685,18 @@ describe('listRecentAppointments', () => {
       error: null,
     });
 
-    const result = await listRecentAppointments('biz-1', 5);
+    const result = await listTodayAppointments('biz-1', TIMEZONE);
+    // Ricalcolato indipendentemente con la stessa funzione condivisa: non
+    // un valore hardcoded che diventerebbe silenziosamente obsoleto (e
+    // sempre verde per il motivo sbagliato) col passare dei giorni.
+    const expectedRange = todayRangeIso(TIMEZONE);
 
     expect(mockFrom).toHaveBeenCalledWith('appointments');
     expect(mockEqPhone).toHaveBeenCalledWith('business_id', 'biz-1');
     expect(mockEqStatus).not.toHaveBeenCalled();
-    expect(mockOrder).toHaveBeenCalledWith('updated_at', { ascending: false });
-    expect(mockLimit).toHaveBeenCalledWith(5);
+    expect(mockGte).toHaveBeenCalledWith('start_time', expectedRange.startIso);
+    expect(mockLt).toHaveBeenCalledWith('start_time', expectedRange.endIso);
+    expect(mockOrderToday).toHaveBeenCalledWith('start_time', { ascending: true });
     expect(result).toEqual([
       {
         id: 'appt-1',
@@ -694,9 +713,9 @@ describe('listRecentAppointments', () => {
   });
 
   it('restituisce un array vuoto se la query fallisce, senza esplodere', async () => {
-    mockLimit.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+    mockOrderToday.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
 
-    const result = await listRecentAppointments('biz-1', 5);
+    const result = await listTodayAppointments('biz-1', TIMEZONE);
 
     expect(result).toEqual([]);
   });

@@ -1,8 +1,7 @@
 import {
-  RECENT_APPOINTMENTS_LIMIT,
   groupUpcomingAppointmentsByDay,
   listConfirmedAppointments,
-  listRecentAppointments,
+  listTodayAppointments,
 } from '@/lib/appointments';
 import { getBusiness, updateGoogleTokenCache } from '@/lib/businesses';
 import { buildCalendarClient, getGoogleCalendarUrl } from '@/lib/calendar';
@@ -50,7 +49,7 @@ export default async function Home() {
 
   const [appointments, recentAppointments, status] = await Promise.all([
     listConfirmedAppointments(business.id),
-    listRecentAppointments(business.id, RECENT_APPOINTMENTS_LIMIT),
+    listTodayAppointments(business.id, business.timezone),
     getSystemStatus(calendarClient),
   ]);
 
@@ -82,7 +81,7 @@ export default async function Home() {
             Sta funzionando?
           </h2>
           <div className="mt-6">
-            <StatusBanner status={status} timezone={business.timezone} />
+            <StatusBanner status={status} />
           </div>
         </section>
 

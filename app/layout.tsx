@@ -31,8 +31,8 @@ const jetbrainsMono = JetBrains_Mono({
 // (apre in una scheda Safari invece che a schermo intero, o usa
 // un'icona generica).
 export const metadata: Metadata = {
-  title: 'AI Receptionist',
-  description: 'Prototipo — assistente di prenotazione via WhatsApp',
+  title: 'M-Barber App',
+  description: 'Gestione prenotazioni — Marco Barber & Patch',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,

@@ -14,6 +14,13 @@ import type { ReactNode } from 'react';
 // route.ts): senza quella convenzione, questo campo "manifest" viene
 // rispettato normalmente, gia' nell'HTML servito dal server.
 export const metadata: Metadata = {
+  // title/description: senza questi, /account eredita quelli della root
+  // (pensati per la dashboard admin) — bug reale segnalato dal vivo, un
+  // link ad /account/registrati mostrava ancora "AI Receptionist" nella
+  // sua anteprima (WhatsApp/Messaggi/social), il nome vecchio del
+  // progetto prima del rebranding.
+  title: 'M-Barber App',
+  description: 'Prenota il tuo appuntamento da Marco Barber & Patch',
   manifest: '/account/manifest.webmanifest',
   // Stesso nome della dashboard admin (richiesta esplicita): qui non e'
   // per ereditarieta' dalla root, e' impostato di proposito anche qui —

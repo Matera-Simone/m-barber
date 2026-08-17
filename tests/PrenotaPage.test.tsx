@@ -94,7 +94,7 @@ describe('PrenotaPage', () => {
       closedWeekdays: [1, 7],
     });
     mockListServices.mockResolvedValue([
-      { id: 'svc-1', name: 'Taglio', durationMinutes: 30, extraField: 'ignorato' },
+      { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13, extraField: 'ignorato' },
     ]);
     mockGetClientName.mockResolvedValue('Mario Rossi');
 
@@ -102,7 +102,7 @@ describe('PrenotaPage', () => {
 
     const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
     expect(payload).toEqual({
-      services: [{ id: 'svc-1', name: 'Taglio', durationMinutes: 30 }],
+      services: [{ id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13 }],
       timezone: 'Europe/Rome',
       closedWeekdays: [1, 7],
       initialDayKey: expect.any(String),

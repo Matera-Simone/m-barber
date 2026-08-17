@@ -253,9 +253,9 @@ const DEFAULT_BUSINESS_ROW = {
 };
 
 const DEFAULT_SERVICE_ROWS = [
-  { name: 'Taglio', duration_minutes: 30 },
-  { name: 'Barba', duration_minutes: 30 },
-  { name: 'Taglio e barba', duration_minutes: 60 },
+  { name: 'Taglio', duration_minutes: 30, price_euros: 13 },
+  { name: 'Barba', duration_minutes: 30, price_euros: 10 },
+  { name: 'Taglio e barba', duration_minutes: 60, price_euros: 20 },
 ];
 
 // Costruisce la riga di conversation_sessions con una proposta in sospeso
@@ -343,10 +343,23 @@ describe('askReceptionist', () => {
 
     const createArgs = mockChatsCreate.mock.calls[0][0];
     expect(createArgs.config.systemInstruction).toContain('Barbiere di prova');
-    expect(createArgs.config.systemInstruction).toContain('Taglio e barba (60 minuti)');
+    expect(createArgs.config.systemInstruction).toContain('Taglio e barba (60 minuti, 20€)');
     expect(createArgs.config.tools[0].functionDeclarations[0].parameters.properties.service.enum).toEqual(
       ['Taglio', 'Barba', 'Taglio e barba']
     );
+  });
+
+  it('non inventa un prezzo per un servizio senza price_euros configurato', async () => {
+    mockServicesEq.mockResolvedValue({
+      data: [{ name: 'Taglio', duration_minutes: 30, price_euros: null }],
+      error: null,
+    });
+    mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
+
+    await askReceptionist({ from: '391111111111', text: 'Ciao' });
+
+    const createArgs = mockChatsCreate.mock.calls[0][0];
+    expect(createArgs.config.systemInstruction).toContain('Taglio (30 minuti, prezzo non configurato)');
   });
 
   it('costruisce un solo client Google per l-intero turno, passato invariato a ogni chiamata calendario', async () => {
@@ -541,7 +554,7 @@ describe('askReceptionist', () => {
       expect(mockCheckDayAvailability).toHaveBeenCalledWith(
         'fake-calendar-client',
         DAY_KEY,
-        { name: 'Taglio', durationMinutes: 30 },
+        { name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
         expect.objectContaining({ closedWeekdays: [1, 7], timezone: 'Europe/Rome' })
       );
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {

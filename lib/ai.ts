@@ -106,6 +106,7 @@ interface BusinessConfig {
 interface ServiceConfig {
   name: string;
   durationMinutes: number;
+  priceEuros: number | null;
 }
 
 // Le durate configurate devono cadere sulla griglia di prenotazione del
@@ -156,7 +157,7 @@ async function loadBusinessConfig(): Promise<{
 
   const { data: serviceRows, error: servicesError } = await supabase
     .from('services')
-    .select('name, duration_minutes')
+    .select('name, duration_minutes, price_euros')
     .eq('business_id', businessRow.id);
 
   if (servicesError) {
@@ -187,6 +188,7 @@ async function loadBusinessConfig(): Promise<{
       row.duration_minutes,
       business.slotGranularityMinutes
     ),
+    priceEuros: row.price_euros ?? null,
   }));
 
   return { business, services };
@@ -221,7 +223,13 @@ function buildSystemInstruction(
   clientName: string | null
 ): string {
   const servicesText = services.length
-    ? services.map((s) => `- ${s.name} (${s.durationMinutes} minuti)`).join('\n')
+    ? services
+        .map((s) =>
+          s.priceEuros !== null
+            ? `- ${s.name} (${s.durationMinutes} minuti, ${s.priceEuros}€)`
+            : `- ${s.name} (${s.durationMinutes} minuti, prezzo non configurato)`
+        )
+        .join('\n')
     : '(nessun servizio configurato)';
 
   return `

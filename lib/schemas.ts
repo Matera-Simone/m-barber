@@ -85,6 +85,10 @@ export const serviceFormSchema = z.object({
     .number()
     .int('Deve essere un numero intero')
     .positive('La durata deve essere maggiore di zero'),
+  priceEuros: z.coerce
+    .number()
+    .int('Deve essere un numero intero')
+    .nonnegative('Il prezzo non può essere negativo'),
 });
 
 export type ServiceFormValues = z.infer<typeof serviceFormSchema>;

@@ -203,25 +203,40 @@ describe('assistantSettingsFormSchema', () => {
 
 describe('serviceFormSchema', () => {
   it('accetta un input valido, coercendo stringhe numeriche (form nativi)', () => {
-    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: '30' });
+    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: '30', priceEuros: '13' });
     expect(result).toEqual({
       success: true,
-      data: { name: 'Taglio', durationMinutes: 30 },
+      data: { name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
     });
   });
 
   it('rifiuta un nome vuoto', () => {
-    const result = serviceFormSchema.safeParse({ name: '  ', durationMinutes: 30 });
+    const result = serviceFormSchema.safeParse({ name: '  ', durationMinutes: 30, priceEuros: 13 });
     expect(result.success).toBe(false);
   });
 
   it('rifiuta una durata non positiva', () => {
-    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: 0 });
+    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: 0, priceEuros: 13 });
     expect(result.success).toBe(false);
   });
 
   it('rifiuta una durata non intera', () => {
-    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: 30.5 });
+    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: 30.5, priceEuros: 13 });
+    expect(result.success).toBe(false);
+  });
+
+  it('accetta un prezzo pari a zero', () => {
+    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: 30, priceEuros: 0 });
+    expect(result.success).toBe(true);
+  });
+
+  it('rifiuta un prezzo negativo', () => {
+    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: 30, priceEuros: -5 });
+    expect(result.success).toBe(false);
+  });
+
+  it('rifiuta un prezzo non intero', () => {
+    const result = serviceFormSchema.safeParse({ name: 'Taglio', durationMinutes: 30, priceEuros: 13.5 });
     expect(result.success).toBe(false);
   });
 });

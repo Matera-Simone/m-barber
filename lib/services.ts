@@ -6,12 +6,13 @@ export interface ServiceRecord {
   id: string;
   name: string;
   durationMinutes: number;
+  priceEuros: number | null;
 }
 
 export async function listServices(businessId: string): Promise<ServiceRecord[]> {
   const { data, error } = await supabase
     .from(SERVICES_TABLE)
-    .select('id, name, duration_minutes')
+    .select('id, name, duration_minutes, price_euros')
     .eq('business_id', businessId)
     .order('name', { ascending: true });
 
@@ -24,17 +25,19 @@ export async function listServices(businessId: string): Promise<ServiceRecord[]>
     id: row.id,
     name: row.name,
     durationMinutes: row.duration_minutes,
+    priceEuros: row.price_euros ?? null,
   }));
 }
 
 export async function createService(
   businessId: string,
-  input: { name: string; durationMinutes: number }
+  input: { name: string; durationMinutes: number; priceEuros: number | null }
 ): Promise<boolean> {
   const { error } = await supabase.from(SERVICES_TABLE).insert({
     business_id: businessId,
     name: input.name,
     duration_minutes: input.durationMinutes,
+    price_euros: input.priceEuros,
   });
 
   if (error) {
@@ -46,11 +49,11 @@ export async function createService(
 
 export async function updateService(
   id: string,
-  input: { name: string; durationMinutes: number }
+  input: { name: string; durationMinutes: number; priceEuros: number | null }
 ): Promise<boolean> {
   const { error } = await supabase
     .from(SERVICES_TABLE)
-    .update({ name: input.name, duration_minutes: input.durationMinutes })
+    .update({ name: input.name, duration_minutes: input.durationMinutes, price_euros: input.priceEuros })
     .eq('id', id);
 
   if (error) {

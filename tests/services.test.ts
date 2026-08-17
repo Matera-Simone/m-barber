@@ -43,8 +43,8 @@ describe('listServices', () => {
   it('mappa le righe in camelCase, filtrate per business', async () => {
     mockOrder.mockResolvedValue({
       data: [
-        { id: 's1', name: 'Barba', duration_minutes: 30 },
-        { id: 's2', name: 'Taglio', duration_minutes: 30 },
+        { id: 's1', name: 'Barba', duration_minutes: 30, price_euros: 10 },
+        { id: 's2', name: 'Taglio', duration_minutes: 30, price_euros: 13 },
       ],
       error: null,
     });
@@ -54,9 +54,20 @@ describe('listServices', () => {
     expect(mockFrom).toHaveBeenCalledWith('services');
     expect(mockEq).toHaveBeenCalledWith('business_id', 'biz-1');
     expect(result).toEqual([
-      { id: 's1', name: 'Barba', durationMinutes: 30 },
-      { id: 's2', name: 'Taglio', durationMinutes: 30 },
+      { id: 's1', name: 'Barba', durationMinutes: 30, priceEuros: 10 },
+      { id: 's2', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
     ]);
+  });
+
+  it('mappa price_euros assente a null, senza inventare un prezzo', async () => {
+    mockOrder.mockResolvedValue({
+      data: [{ id: 's1', name: 'Barba', duration_minutes: 30, price_euros: null }],
+      error: null,
+    });
+
+    const result = await listServices('biz-1');
+
+    expect(result).toEqual([{ id: 's1', name: 'Barba', durationMinutes: 30, priceEuros: null }]);
   });
 
   it('restituisce un array vuoto se la query fallisce, senza esplodere', async () => {
@@ -76,20 +87,21 @@ describe('createService', () => {
   it('inserisce la riga collegata al business e restituisce true', async () => {
     mockInsert.mockResolvedValue({ error: null });
 
-    const ok = await createService('biz-1', { name: 'Taglio', durationMinutes: 30 });
+    const ok = await createService('biz-1', { name: 'Taglio', durationMinutes: 30, priceEuros: 13 });
 
     expect(ok).toBe(true);
     expect(mockInsert).toHaveBeenCalledWith({
       business_id: 'biz-1',
       name: 'Taglio',
       duration_minutes: 30,
+      price_euros: 13,
     });
   });
 
   it('restituisce false se la scrittura fallisce, senza esplodere', async () => {
     mockInsert.mockResolvedValue({ error: { message: 'connessione persa' } });
 
-    const ok = await createService('biz-1', { name: 'Taglio', durationMinutes: 30 });
+    const ok = await createService('biz-1', { name: 'Taglio', durationMinutes: 30, priceEuros: 13 });
 
     expect(ok).toBe(false);
   });
@@ -100,20 +112,24 @@ describe('updateService', () => {
     jest.clearAllMocks();
   });
 
-  it('aggiorna nome e durata della riga corretta', async () => {
+  it('aggiorna nome, durata e prezzo della riga corretta', async () => {
     mockUpdateEq.mockResolvedValue({ error: null });
 
-    const ok = await updateService('s1', { name: 'Taglio uomo', durationMinutes: 45 });
+    const ok = await updateService('s1', { name: 'Taglio uomo', durationMinutes: 45, priceEuros: 20 });
 
     expect(ok).toBe(true);
-    expect(mockUpdate).toHaveBeenCalledWith({ name: 'Taglio uomo', duration_minutes: 45 });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      name: 'Taglio uomo',
+      duration_minutes: 45,
+      price_euros: 20,
+    });
     expect(mockUpdateEq).toHaveBeenCalledWith('id', 's1');
   });
 
   it('restituisce false se la scrittura fallisce, senza esplodere', async () => {
     mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
 
-    const ok = await updateService('s1', { name: 'X', durationMinutes: 10 });
+    const ok = await updateService('s1', { name: 'X', durationMinutes: 10, priceEuros: 5 });
 
     expect(ok).toBe(false);
   });

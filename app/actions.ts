@@ -68,6 +68,7 @@ export async function createServiceAction(formData: FormData): Promise<void> {
   const parsed = serviceFormSchema.safeParse({
     name: formData.get('name'),
     durationMinutes: formData.get('durationMinutes'),
+    priceEuros: formData.get('priceEuros'),
   });
   if (!parsed.success) {
     console.error('Dati servizio non validi (creazione):', parsed.error.issues);
@@ -88,6 +89,7 @@ export async function updateServiceAction(id: string, formData: FormData): Promi
   const parsed = serviceFormSchema.safeParse({
     name: formData.get('name'),
     durationMinutes: formData.get('durationMinutes'),
+    priceEuros: formData.get('priceEuros'),
   });
   if (!parsed.success) {
     console.error('Dati servizio non validi (modifica):', parsed.error.issues);

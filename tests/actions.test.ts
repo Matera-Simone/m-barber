@@ -212,10 +212,15 @@ describe('createServiceAction', () => {
     const formData = new FormData();
     formData.set('name', 'Taglio');
     formData.set('durationMinutes', '30');
+    formData.set('priceEuros', '13');
 
     await createServiceAction(formData);
 
-    expect(mockCreateService).toHaveBeenCalledWith('biz-1', { name: 'Taglio', durationMinutes: 30 });
+    expect(mockCreateService).toHaveBeenCalledWith('biz-1', {
+      name: 'Taglio',
+      durationMinutes: 30,
+      priceEuros: 13,
+    });
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
   });
 
@@ -223,6 +228,7 @@ describe('createServiceAction', () => {
     const formData = new FormData();
     formData.set('name', '');
     formData.set('durationMinutes', '30');
+    formData.set('priceEuros', '13');
 
     await createServiceAction(formData);
 
@@ -240,10 +246,15 @@ describe('updateServiceAction', () => {
     const formData = new FormData();
     formData.set('name', 'Taglio uomo');
     formData.set('durationMinutes', '45');
+    formData.set('priceEuros', '20');
 
     await updateServiceAction('s1', formData);
 
-    expect(mockUpdateService).toHaveBeenCalledWith('s1', { name: 'Taglio uomo', durationMinutes: 45 });
+    expect(mockUpdateService).toHaveBeenCalledWith('s1', {
+      name: 'Taglio uomo',
+      durationMinutes: 45,
+      priceEuros: 20,
+    });
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
   });
 
@@ -251,6 +262,7 @@ describe('updateServiceAction', () => {
     const formData = new FormData();
     formData.set('name', 'Taglio');
     formData.set('durationMinutes', '0');
+    formData.set('priceEuros', '13');
 
     await updateServiceAction('s1', formData);
 

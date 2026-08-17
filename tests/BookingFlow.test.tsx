@@ -15,8 +15,8 @@ jest.mock('@/app/account/prenota/actions', () => ({
 import BookingFlow from '@/app/account/prenota/BookingFlow';
 
 const SERVICES = [
-  { id: 'svc-taglio', name: 'Taglio', durationMinutes: 30 },
-  { id: 'svc-barba', name: 'Barba', durationMinutes: 20 },
+  { id: 'svc-taglio', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
+  { id: 'svc-barba', name: 'Barba', durationMinutes: 20, priceEuros: null },
 ];
 
 const DEFAULT_PROPS = {
@@ -61,6 +61,13 @@ describe('BookingFlow — schermata 1 (scelta servizio)', () => {
     render(<BookingFlow {...DEFAULT_PROPS} services={[]} />);
 
     expect(screen.getByText(/nessun servizio configurato/i)).toBeInTheDocument();
+  });
+
+  it('mostra il prezzo sulla card se configurato, senza inventarlo per un servizio senza prezzo', () => {
+    render(<BookingFlow {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText('13 €')).toBeInTheDocument();
+    expect(screen.getAllByText(/€/)).toHaveLength(1);
   });
 });
 

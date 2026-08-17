@@ -57,6 +57,20 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
                     className={durationInputClassName}
                   />
                 </div>
+                <div>
+                  <label htmlFor={`priceEuros-${service.id}`} className={fieldLabelClassName}>
+                    Prezzo (€)
+                  </label>
+                  <input
+                    id={`priceEuros-${service.id}`}
+                    name="priceEuros"
+                    type="number"
+                    min={0}
+                    defaultValue={service.priceEuros ?? undefined}
+                    required
+                    className={durationInputClassName}
+                  />
+                </div>
                 <button
                   type="submit"
                   className="rounded-lg bg-rust px-3.5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
@@ -104,6 +118,20 @@ export default function ServicesSection({ services }: { services: ServiceRecord[
             type="number"
             min={1}
             placeholder="30"
+            required
+            className={durationInputClassName}
+          />
+        </div>
+        <div>
+          <label htmlFor="new-service-price" className={fieldLabelClassName}>
+            Prezzo (€)
+          </label>
+          <input
+            id="new-service-price"
+            name="priceEuros"
+            type="number"
+            min={0}
+            placeholder="15"
             required
             className={durationInputClassName}
           />

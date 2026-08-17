@@ -46,6 +46,7 @@ export default async function PrenotaPage() {
           id: s.id,
           name: s.name,
           durationMinutes: s.durationMinutes,
+          priceEuros: s.priceEuros,
         }))}
         timezone={business.timezone}
         closedWeekdays={business.closedWeekdays}

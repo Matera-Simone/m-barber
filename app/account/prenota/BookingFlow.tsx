@@ -10,6 +10,7 @@ interface ServiceOption {
   id: string;
   name: string;
   durationMinutes: number;
+  priceEuros: number | null;
 }
 
 interface BookingFlowProps {
@@ -186,6 +187,9 @@ export default function BookingFlow({
                     <div className="p-3">
                       <span className="block font-medium">{service.name}</span>
                       <span className="block text-sm text-ink/60">{service.durationMinutes} minuti</span>
+                      {service.priceEuros !== null && (
+                        <span className="block text-sm text-ink/60">{service.priceEuros} €</span>
+                      )}
                     </div>
                   </button>
                 );

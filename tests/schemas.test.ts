@@ -70,94 +70,109 @@ describe('normalizePhone', () => {
 });
 
 describe('availabilityFormSchema', () => {
-  const validInput = {
-    opensAt: '09:00',
-    closesAt: '19:00',
-    breakStart: '',
-    breakEnd: '',
-    closedWeekdays: [1, 7],
-  };
+  const openDay = { closed: false, window1Start: '09:00', window1End: '19:00', window2Start: '', window2End: '' };
+  const closedDay = { closed: true, window1Start: '', window1End: '', window2Start: '', window2End: '' };
+  // Lun chiuso, Mar-Sab aperti, Dom chiuso: 7 giorni esatti, come richiesto
+  // dallo schema (un elemento per ogni giorno della settimana, Lun..Dom).
+  const validInput = { days: [closedDay, openDay, openDay, openDay, openDay, openDay, closedDay] };
 
   it('accetta un input valido', () => {
     const result = availabilityFormSchema.safeParse(validInput);
     expect(result.success).toBe(true);
   });
 
-  it('rifiuta un formato orario non valido', () => {
-    const result = availabilityFormSchema.safeParse({ ...validInput, opensAt: '9:00' });
+  it('rifiuta se non ci sono esattamente 7 giorni', () => {
+    const result = availabilityFormSchema.safeParse({ days: validInput.days.slice(0, 6) });
     expect(result.success).toBe(false);
+  });
+
+  it('rifiuta un formato orario non valido', () => {
+    const result = availabilityFormSchema.safeParse({
+      days: [{ ...openDay, window1Start: '9:00' }, ...validInput.days.slice(1)],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('rifiuta un giorno aperto senza orario di apertura o chiusura', () => {
+    const result = availabilityFormSchema.safeParse({
+      days: [{ closed: false, window1Start: '', window1End: '', window2Start: '', window2End: '' }, ...validInput.days.slice(1)],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('accetta un giorno chiuso senza bisogno di alcun orario', () => {
+    const result = availabilityFormSchema.safeParse(validInput);
+    expect(result.success).toBe(true);
   });
 
   it('rifiuta se la chiusura non e dopo l-apertura', () => {
     const result = availabilityFormSchema.safeParse({
-      ...validInput,
-      opensAt: '19:00',
-      closesAt: '09:00',
+      days: [{ ...openDay, window1Start: '19:00', window1End: '09:00' }, ...validInput.days.slice(1)],
     });
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.issues[0].path).toEqual(['closesAt']);
+      expect(result.error.issues[0].path).toEqual(['days', 0, 'window1End']);
     }
   });
 
-  it('accetta giorni di chiusura vuoti (aperto tutti i giorni)', () => {
-    const result = availabilityFormSchema.safeParse({ ...validInput, closedWeekdays: [] });
-    expect(result.success).toBe(true);
-  });
-
-  it('rifiuta un giorno di chiusura fuori range', () => {
-    const result = availabilityFormSchema.safeParse({ ...validInput, closedWeekdays: [8] });
-    expect(result.success).toBe(false);
-  });
-
-  it('accetta una pausa pranzo valida, interamente dentro apertura/chiusura', () => {
+  it('accetta una seconda fascia valida, interamente dopo la prima (pausa pranzo)', () => {
     const result = availabilityFormSchema.safeParse({
-      ...validInput,
-      breakStart: '13:00',
-      breakEnd: '15:00',
+      days: [
+        { closed: false, window1Start: '09:00', window1End: '13:00', window2Start: '15:00', window2End: '20:00' },
+        ...validInput.days.slice(1),
+      ],
     });
     expect(result.success).toBe(true);
   });
 
-  it('rifiuta la pausa se solo uno tra inizio e fine e valorizzato', () => {
+  it('rifiuta la seconda fascia se solo uno tra inizio e fine e valorizzato', () => {
     const result = availabilityFormSchema.safeParse({
-      ...validInput,
-      breakStart: '13:00',
-      breakEnd: '',
+      days: [{ ...openDay, window2Start: '13:00', window2End: '' }, ...validInput.days.slice(1)],
     });
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.issues[0].path).toEqual(['breakEnd']);
+      expect(result.error.issues[0].path).toEqual(['days', 0, 'window2End']);
     }
   });
 
-  it('rifiuta la pausa se la fine non e dopo l-inizio', () => {
+  it('rifiuta la seconda fascia se la fine non e dopo l-inizio', () => {
     const result = availabilityFormSchema.safeParse({
-      ...validInput,
-      breakStart: '15:00',
-      breakEnd: '13:00',
+      days: [
+        { closed: false, window1Start: '09:00', window1End: '13:00', window2Start: '20:00', window2End: '15:00' },
+        ...validInput.days.slice(1),
+      ],
     });
     expect(result.success).toBe(false);
   });
 
-  it('rifiuta la pausa se non cade interamente tra apertura e chiusura', () => {
+  it('rifiuta la seconda fascia se inizia prima della fine della prima (si sovrappongono)', () => {
     const result = availabilityFormSchema.safeParse({
-      ...validInput,
-      opensAt: '09:00',
-      closesAt: '19:00',
-      breakStart: '08:00',
-      breakEnd: '15:00',
+      days: [
+        { closed: false, window1Start: '09:00', window1End: '15:00', window2Start: '13:00', window2End: '20:00' },
+        ...validInput.days.slice(1),
+      ],
     });
     expect(result.success).toBe(false);
   });
 
-  it('rifiuta un formato orario non valido per la pausa', () => {
+  it('rifiuta un formato orario non valido per la seconda fascia', () => {
     const result = availabilityFormSchema.safeParse({
-      ...validInput,
-      breakStart: '13',
-      breakEnd: '15:00',
+      days: [
+        { closed: false, window1Start: '09:00', window1End: '13:00', window2Start: '13', window2End: '15:00' },
+        ...validInput.days.slice(1),
+      ],
     });
     expect(result.success).toBe(false);
+  });
+
+  it('un giorno chiuso con testo residuo negli orari resta valido (il testo viene ignorato a valle, non qui)', () => {
+    const result = availabilityFormSchema.safeParse({
+      days: [
+        { closed: true, window1Start: '09:00', window1End: '19:00', window2Start: '', window2End: '' },
+        ...validInput.days.slice(1),
+      ],
+    });
+    expect(result.success).toBe(true);
   });
 });
 

@@ -1,18 +1,12 @@
 import { supabase } from './supabase';
+import { parseWeeklyHours, serializeWeeklyHours, type WeeklyHours } from './weeklyHours';
 
 const BUSINESSES_TABLE = 'businesses';
 
 export interface BusinessRecord {
   id: string;
   name: string;
-  opensAt: string;
-  closesAt: string;
-  // null = orario continuo (nessuna pausa), il caso di oggi. Se valorizzati,
-  // entrambi cadono tra opensAt e closesAt (vincolo imposto da
-  // businessFormSchema, non ricontrollato qui).
-  breakStart: string | null;
-  breakEnd: string | null;
-  closedWeekdays: number[];
+  weeklyHours: WeeklyHours;
   timezone: string;
   slotGranularityMinutes: number;
   ownerPhoneNumber: string | null;
@@ -33,7 +27,7 @@ export async function getBusiness(): Promise<BusinessRecord | null> {
   const { data, error } = await supabase
     .from(BUSINESSES_TABLE)
     .select(
-      'id, name, opens_at, closes_at, break_start, break_end, closed_weekdays, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours, google_access_token, google_access_token_expires_at'
+      'id, name, weekly_hours, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours, google_access_token, google_access_token_expires_at'
     )
     .limit(1)
     .maybeSingle();
@@ -48,11 +42,7 @@ export async function getBusiness(): Promise<BusinessRecord | null> {
   return {
     id: data.id,
     name: data.name,
-    opensAt: data.opens_at,
-    closesAt: data.closes_at,
-    breakStart: data.break_start ?? null,
-    breakEnd: data.break_end ?? null,
-    closedWeekdays: data.closed_weekdays ?? [],
+    weeklyHours: parseWeeklyHours(data.weekly_hours),
     timezone: data.timezone,
     slotGranularityMinutes: data.slot_granularity_minutes,
     ownerPhoneNumber: data.owner_phone_number ?? null,
@@ -82,28 +72,13 @@ export async function updateGoogleTokenCache(
   }
 }
 
-// Aggiorna solo le colonne di "Quando sono disponibile": un salvataggio
+// Aggiorna solo la colonna di "Quando sono disponibile": un salvataggio
 // isolato da updateAssistantSettings, cosi' i due blocchi della dashboard
 // non si sovrascrivono a vicenda con valori non ancora ricaricati.
-export async function updateAvailability(
-  id: string,
-  input: {
-    opensAt: string;
-    closesAt: string;
-    breakStart: string | null;
-    breakEnd: string | null;
-    closedWeekdays: number[];
-  }
-): Promise<boolean> {
+export async function updateAvailability(id: string, input: { weeklyHours: WeeklyHours }): Promise<boolean> {
   const { error } = await supabase
     .from(BUSINESSES_TABLE)
-    .update({
-      opens_at: input.opensAt,
-      closes_at: input.closesAt,
-      break_start: input.breakStart,
-      break_end: input.breakEnd,
-      closed_weekdays: input.closedWeekdays,
-    })
+    .update({ weekly_hours: serializeWeeklyHours(input.weeklyHours) })
     .eq('id', id);
 
   if (error) {

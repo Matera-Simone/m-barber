@@ -23,37 +23,50 @@ const optionalTimeField = z
   .regex(TIME_REGEX, 'Formato orario non valido (HH:MM)')
   .or(z.literal(''));
 
-// "Quando sono disponibile": orari di apertura/chiusura, pausa pranzo e
-// giorni di chiusura rispondono alla stessa domanda, quindi si salvano
-// insieme — ma separatamente da assistantSettingsFormSchema, cosi' i due
-// blocchi della dashboard hanno un salvataggio isolato l'uno dall'altro.
-export const availabilityFormSchema = z
+// "Quando sono disponibile": un orario per giorno della settimana (7
+// elementi in ordine Lun..Dom, vedi ALL_WEEKDAYS in lib/weeklyHours.ts),
+// ciascuno chiuso oppure con una o due fasce orarie — separato da
+// assistantSettingsFormSchema, cosi' i due blocchi della dashboard hanno
+// un salvataggio isolato l'uno dall'altro.
+// window1Start/window1End obbligatori solo se il giorno non e' chiuso;
+// window2Start/window2End (la pausa pranzo, es. Mar-Ven) sono opzionali
+// con la stessa convenzione di breakStart/breakEnd di prima: stringa
+// vuota, non .optional(), perche' un <input type="time"> nativo manda
+// sempre una stringa.
+const dayFormSchema = z
   .object({
-    opensAt: z.string().regex(TIME_REGEX, 'Formato orario non valido (HH:MM)'),
-    closesAt: z.string().regex(TIME_REGEX, 'Formato orario non valido (HH:MM)'),
-    breakStart: optionalTimeField,
-    breakEnd: optionalTimeField,
-    closedWeekdays: z.array(z.number().int().min(1).max(7)),
+    closed: z.boolean(),
+    window1Start: optionalTimeField,
+    window1End: optionalTimeField,
+    window2Start: optionalTimeField,
+    window2End: optionalTimeField,
   })
-  .refine((data) => data.opensAt < data.closesAt, {
+  .refine((day) => day.closed || (day.window1Start !== '' && day.window1End !== ''), {
+    message: 'Indica apertura e chiusura, oppure segna il giorno come chiuso',
+    path: ['window1End'],
+  })
+  .refine((day) => day.closed || day.window1Start === '' || day.window1Start < day.window1End, {
     message: "L'orario di apertura deve precedere quello di chiusura",
-    path: ['closesAt'],
+    path: ['window1End'],
   })
-  .refine((data) => (data.breakStart === '') === (data.breakEnd === ''), {
-    message: 'Indica sia inizio che fine della pausa, oppure lasciali entrambi vuoti',
-    path: ['breakEnd'],
+  .refine((day) => (day.window2Start === '') === (day.window2End === ''), {
+    message: 'Indica sia inizio che fine della seconda fascia, oppure lasciali entrambi vuoti',
+    path: ['window2End'],
   })
   .refine(
-    (data) =>
-      data.breakStart === '' ||
-      (data.opensAt < data.breakStart &&
-        data.breakStart < data.breakEnd &&
-        data.breakEnd < data.closesAt),
+    (day) =>
+      day.closed ||
+      day.window2Start === '' ||
+      (day.window1End < day.window2Start && day.window2Start < day.window2End),
     {
-      message: 'La pausa deve cadere interamente tra apertura e chiusura',
-      path: ['breakEnd'],
+      message: 'La seconda fascia deve iniziare dopo la fine della prima ed essere in ordine cronologico',
+      path: ['window2Start'],
     }
   );
+
+export const availabilityFormSchema = z.object({
+  days: z.array(dayFormSchema).length(7, 'Servono esattamente 7 giorni'),
+});
 
 export type AvailabilityFormValues = z.infer<typeof availabilityFormSchema>;
 

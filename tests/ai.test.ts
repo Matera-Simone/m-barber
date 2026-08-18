@@ -30,13 +30,14 @@ jest.mock('@/lib/calendar', () => {
   // askReceptionist la richiami con gli argomenti giusti e ne inoltri
   // l'esito, non che il calcolo sia corretto.
   const mockCheckDayAvailability = jest.fn();
-  // intervalsOverlap/overlapsBreak/hasEnoughNotice/addMinutesIso restano
-  // l'implementazione reale (pura, nessuna chiamata di rete): sono usate
-  // da lib/ai.ts per calcolare la sovrapposizione con la pausa pranzo, il
-  // preavviso minimo e l'orario di fine, e mockarle romperebbe proprio la
-  // logica che questi test verificano.
-  const { intervalsOverlap, overlapsBreak, hasEnoughNotice, addMinutesIso } =
-    jest.requireActual('@/lib/calendar');
+  // intervalsOverlap/hasEnoughNotice/addMinutesIso restano l'implementazione
+  // reale (pura, nessuna chiamata di rete): sono usate da lib/ai.ts per
+  // calcolare il preavviso minimo e l'orario di fine, e mockarle
+  // romperebbe proprio la logica che questi test verificano.
+  // isWithinAnyWindow (la sovrapposizione con le fasce orarie, ex
+  // overlapsBreak) vive ora in lib/weeklyHours.ts, non qui: non serve
+  // mockarla, e' pura e mai mockata in questo file.
+  const { intervalsOverlap, hasEnoughNotice, addMinutesIso } = jest.requireActual('@/lib/calendar');
   return {
     checkAvailability: mockCheckAvailability,
     bookAppointment: mockBookAppointment,
@@ -48,7 +49,6 @@ jest.mock('@/lib/calendar', () => {
     // mockate — nessun test dipende dalla sua identita' reale.
     buildCalendarClient: jest.fn(() => 'fake-calendar-client'),
     intervalsOverlap,
-    overlapsBreak,
     hasEnoughNotice,
     addMinutesIso,
     __mocks: {
@@ -240,12 +240,23 @@ function futureOpenDayKey(startOffsetDays: number, closedWeekdays: number[]): st
   return date.toISOString().slice(0, 10);
 }
 
+// Mar-Sab aperti 09:00-19:00 senza pausa, Lun e Dom chiusi: equivalente
+// della vecchia configurazione uniforme (opens_at/closes_at/closed_weekdays),
+// espressa come weekly_hours. I test dedicati alla pausa pranzo sovrascrivono
+// i singoli giorni che gli servono.
+const DEFAULT_WEEKLY_HOURS_ROW = {
+  '1': [],
+  '2': [['09:00', '19:00']],
+  '3': [['09:00', '19:00']],
+  '4': [['09:00', '19:00']],
+  '5': [['09:00', '19:00']],
+  '6': [['09:00', '19:00']],
+  '7': [],
+};
 const DEFAULT_BUSINESS_ROW = {
   id: 'biz-1',
   name: 'Barbiere di prova',
-  opens_at: '09:00:00',
-  closes_at: '19:00:00',
-  closed_weekdays: [1, 7],
+  weekly_hours: DEFAULT_WEEKLY_HOURS_ROW,
   timezone: 'Europe/Rome',
   slot_granularity_minutes: 30,
   owner_phone_number: '+390000000000',
@@ -420,7 +431,17 @@ describe('askReceptionist', () => {
 
   it('con una pausa pranzo configurata, descrive l-orario spezzato e istruisce a non prenotarci', async () => {
     mockBusinessMaybeSingle.mockResolvedValue({
-      data: { ...DEFAULT_BUSINESS_ROW, break_start: '13:00:00', break_end: '15:00:00' },
+      data: {
+        ...DEFAULT_BUSINESS_ROW,
+        weekly_hours: {
+          ...DEFAULT_WEEKLY_HOURS_ROW,
+          '2': [['09:00', '13:00'], ['15:00', '19:00']],
+          '3': [['09:00', '13:00'], ['15:00', '19:00']],
+          '4': [['09:00', '13:00'], ['15:00', '19:00']],
+          '5': [['09:00', '13:00'], ['15:00', '19:00']],
+          '6': [['09:00', '13:00'], ['15:00', '19:00']],
+        },
+      },
       error: null,
     });
     mockSendMessage.mockResolvedValue(fakeResponse('Ciao!'));
@@ -429,7 +450,7 @@ describe('askReceptionist', () => {
 
     const systemInstruction = mockChatsCreate.mock.calls[0][0].config.systemInstruction;
     expect(systemInstruction).toContain('09:00-13:00 e 15:00-19:00');
-    expect(systemInstruction).toMatch(/pausa pranzo dalle 13:00 alle 15:00/i);
+    expect(systemInstruction).toMatch(/quell.intervallo e. chiuso/i);
   });
 
   it('bug corretto: "oggi" nel system prompt riflette la data di ogni chiamata, non un valore congelato dalla chiamata precedente (rischio concreto su un-istanza serverless rimasta calda per ore)', async () => {
@@ -555,7 +576,10 @@ describe('askReceptionist', () => {
         'fake-calendar-client',
         DAY_KEY,
         { name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
-        expect.objectContaining({ closedWeekdays: [1, 7], timezone: 'Europe/Rome' })
+        expect.objectContaining({
+          weeklyHours: expect.objectContaining({ 1: [], 7: [] }),
+          timezone: 'Europe/Rome',
+        })
       );
       expect(mockSendMessage).toHaveBeenNthCalledWith(2, {
         message: [
@@ -1575,10 +1599,11 @@ describe('askReceptionist', () => {
 
   describe('pausa pranzo e check_availability', () => {
     // Pausa 13:00-15:00 locale (Europe/Rome, CEST +02:00 a fine luglio).
+    // 2026-07-30 e' un giovedi (isoWeekday 4): la pausa va su quel giorno
+    // specifico, gli altri giorni restano con l-orario continuo di default.
     const businessWithBreak = {
       ...DEFAULT_BUSINESS_ROW,
-      break_start: '13:00:00',
-      break_end: '15:00:00',
+      weekly_hours: { ...DEFAULT_WEEKLY_HOURS_ROW, '4': [['09:00', '13:00'], ['15:00', '19:00']] },
     };
 
     beforeEach(() => {

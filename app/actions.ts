@@ -7,6 +7,7 @@ import { getBusiness, updateAssistantSettings, updateAvailability } from '@/lib/
 import { parsePushSubscriptionJson, removeSubscription, saveSubscription } from '@/lib/pushSubscriptions';
 import { assistantSettingsFormSchema, availabilityFormSchema, serviceFormSchema } from '@/lib/schemas';
 import { createService, deleteService, updateService } from '@/lib/services';
+import { formValuesToWeeklyHours } from '@/lib/weeklyHours';
 
 export type ActionResult = { success: true } | { success: false; error: string };
 
@@ -26,9 +27,7 @@ export async function updateAvailabilityAction(input: unknown): Promise<ActionRe
   }
 
   const ok = await updateAvailability(business.id, {
-    ...parsed.data,
-    breakStart: parsed.data.breakStart || null,
-    breakEnd: parsed.data.breakEnd || null,
+    weeklyHours: formValuesToWeeklyHours(parsed.data.days),
   });
   if (!ok) {
     return { success: false, error: 'Errore nel salvare gli orari. Riprova.' };

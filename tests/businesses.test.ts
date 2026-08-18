@@ -18,6 +18,13 @@ import {
   updateAvailability,
   updateGoogleTokenCache,
 } from '@/lib/businesses';
+import type { WeeklyHours } from '@/lib/weeklyHours';
+
+const RAW_WEEKLY_HOURS = { '1': [], '2': [['09:00', '13:00'], ['15:00', '20:00']], '3': [], '4': [], '5': [], '6': [['08:00', '13:30']], '7': [] };
+const PARSED_WEEKLY_HOURS: WeeklyHours = {
+  1: [], 2: [{ start: '09:00', end: '13:00' }, { start: '15:00', end: '20:00' }],
+  3: [], 4: [], 5: [], 6: [{ start: '08:00', end: '13:30' }], 7: [],
+};
 
 const { mockFrom, mockMaybeSingle, mockUpdate, mockUpdateEq } =
   jest.requireMock('@/lib/supabase').__mocks;
@@ -27,16 +34,12 @@ describe('getBusiness', () => {
     jest.clearAllMocks();
   });
 
-  it('mappa la riga in camelCase se trovata', async () => {
+  it('mappa la riga in camelCase se trovata, weekly_hours incluso', async () => {
     mockMaybeSingle.mockResolvedValue({
       data: {
         id: 'biz-1',
         name: 'Barbiere di prova',
-        opens_at: '09:00:00',
-        closes_at: '19:00:00',
-        break_start: '13:00:00',
-        break_end: '15:00:00',
-        closed_weekdays: [1, 7],
+        weekly_hours: RAW_WEEKLY_HOURS,
         timezone: 'Europe/Rome',
         slot_granularity_minutes: 30,
         owner_phone_number: '+390000000000',
@@ -53,11 +56,7 @@ describe('getBusiness', () => {
     expect(result).toEqual({
       id: 'biz-1',
       name: 'Barbiere di prova',
-      opensAt: '09:00:00',
-      closesAt: '19:00:00',
-      breakStart: '13:00:00',
-      breakEnd: '15:00:00',
-      closedWeekdays: [1, 7],
+      weeklyHours: PARSED_WEEKLY_HOURS,
       timezone: 'Europe/Rome',
       slotGranularityMinutes: 30,
       ownerPhoneNumber: '+390000000000',
@@ -72,11 +71,7 @@ describe('getBusiness', () => {
       data: {
         id: 'biz-1',
         name: 'Barbiere di prova',
-        opens_at: '09:00:00',
-        closes_at: '19:00:00',
-        break_start: null,
-        break_end: null,
-        closed_weekdays: [],
+        weekly_hours: RAW_WEEKLY_HOURS,
         timezone: 'Europe/Rome',
         slot_granularity_minutes: 30,
         owner_phone_number: null,
@@ -93,16 +88,13 @@ describe('getBusiness', () => {
     expect(result?.googleAccessTokenExpiresAt).toBeNull();
   });
 
-  it('restituisce breakStart/breakEnd null per un orario continuo (nessuna pausa)', async () => {
+  it('degrada a chiuso un giorno assente/malformato in weekly_hours, senza esplodere', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     mockMaybeSingle.mockResolvedValue({
       data: {
         id: 'biz-1',
         name: 'Barbiere di prova',
-        opens_at: '09:00:00',
-        closes_at: '19:00:00',
-        break_start: null,
-        break_end: null,
-        closed_weekdays: [],
+        weekly_hours: { '2': [['09:00', '19:00']] }, // giorni 1,3-7 assenti
         timezone: 'Europe/Rome',
         slot_granularity_minutes: 30,
         owner_phone_number: null,
@@ -113,8 +105,8 @@ describe('getBusiness', () => {
 
     const result = await getBusiness();
 
-    expect(result?.breakStart).toBeNull();
-    expect(result?.breakEnd).toBeNull();
+    expect(result?.weeklyHours[1]).toEqual([]);
+    warnSpy.mockRestore();
   });
 
   it('restituisce null se non esiste nessuna riga, senza esplodere', async () => {
@@ -139,54 +131,20 @@ describe('updateAvailability', () => {
     jest.clearAllMocks();
   });
 
-  it('scrive solo le colonne di orari/pausa/giorni di chiusura, in snake_case', async () => {
+  it('scrive solo la colonna weekly_hours, serializzata con chiavi stringa e fasce come tuple', async () => {
     mockUpdateEq.mockResolvedValue({ error: null });
 
-    const ok = await updateAvailability('biz-1', {
-      opensAt: '10:00',
-      closesAt: '20:00',
-      breakStart: '13:00',
-      breakEnd: '15:00',
-      closedWeekdays: [1],
-    });
+    const ok = await updateAvailability('biz-1', { weeklyHours: PARSED_WEEKLY_HOURS });
 
     expect(ok).toBe(true);
-    expect(mockUpdate).toHaveBeenCalledWith({
-      opens_at: '10:00',
-      closes_at: '20:00',
-      break_start: '13:00',
-      break_end: '15:00',
-      closed_weekdays: [1],
-    });
+    expect(mockUpdate).toHaveBeenCalledWith({ weekly_hours: RAW_WEEKLY_HOURS });
     expect(mockUpdateEq).toHaveBeenCalledWith('id', 'biz-1');
-  });
-
-  it('scrive break_start/break_end null quando l-orario e continuo', async () => {
-    mockUpdateEq.mockResolvedValue({ error: null });
-
-    await updateAvailability('biz-1', {
-      opensAt: '10:00',
-      closesAt: '20:00',
-      breakStart: null,
-      breakEnd: null,
-      closedWeekdays: [1],
-    });
-
-    expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ break_start: null, break_end: null })
-    );
   });
 
   it('restituisce false se la scrittura fallisce, senza esplodere', async () => {
     mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
 
-    const ok = await updateAvailability('biz-1', {
-      opensAt: '10:00',
-      closesAt: '20:00',
-      breakStart: null,
-      breakEnd: null,
-      closedWeekdays: [],
-    });
+    const ok = await updateAvailability('biz-1', { weeklyHours: PARSED_WEEKLY_HOURS });
 
     expect(ok).toBe(false);
   });

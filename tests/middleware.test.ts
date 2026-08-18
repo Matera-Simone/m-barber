@@ -77,6 +77,22 @@ describe('middleware', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('non reindirizza /sw.js anche senza sessione (deve registrarsi anche per un cliente non autenticato)', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+
+    const res = await middleware(makeRequest('/sw.js'));
+
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('non reindirizza /offline.html anche senza sessione (precaricata dal service worker all-installazione)', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+
+    const res = await middleware(makeRequest('/offline.html'));
+
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('lascia passare un percorso protetto se autenticato', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
 

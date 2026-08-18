@@ -21,6 +21,8 @@ export function GET() {
     {
       name: 'M-Barber App',
       short_name: 'M-Barber App',
+      description:
+        'Prenota il tuo appuntamento al salone M-Barber in pochi tocchi, direttamente dal telefono.',
       // "/account/login" (pubblica), non "/account": senza sessione
       // cliente il middleware reindirizza "/account" a "/account/login" con
       // un 307 — stesso bug gia' corretto per il manifest admin
@@ -31,8 +33,16 @@ export function GET() {
       // middleware.ts, CLIENT_AUTHENTICATED_REDIRECT_PATHS). scope resta
       // "/account": /account/login e' comunque un suo sottopercorso.
       start_url: '/account/login',
+      // id: identifica l'app installata indipendentemente da eventuali
+      // cambi futuri di start_url (es. se un giorno cambiasse ancora per un
+      // altro bug di redirect come questo) - senza, il browser ne deduce
+      // uno dallo start_url attuale, e un cambio successivo farebbe
+      // trattare l'app gia' installata come una nuova installazione.
+      id: '/account',
       scope: '/account',
       display: 'standalone',
+      orientation: 'portrait',
+      categories: ['business', 'lifestyle'],
       // Bianco, non il colore reale dell'app (#15181B): vedi lo stesso
       // commento in app/manifest.webmanifest/route.ts.
       background_color: '#FFFFFF',

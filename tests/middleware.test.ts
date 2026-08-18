@@ -101,6 +101,14 @@ describe('middleware', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('non reindirizza /screenshots/* anche senza sessione (elencati nel manifest /account, letti dal browser/store)', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+
+    const res = await middleware(makeRequest('/screenshots/scelta-servizio.png'));
+
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('lascia passare un percorso protetto se autenticato', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
 

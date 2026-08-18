@@ -31,6 +31,10 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // legge un servizio automatico di Google, senza sessione e senza seguire
 // redirect: senza questa riga sarebbe stata rediretta a /login come ogni
 // altro percorso non pubblico.
+// /screenshots (immagini elencate nel manifest /account per la scheda di
+// installazione): stesso motivo di /services e delle icone, e' il
+// browser/store a richiederle come risorsa statica, non un cliente
+// autenticato.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
@@ -41,6 +45,7 @@ const PUBLIC_PATHS = [
   '/offline.html',
   '/sw.js',
   '/.well-known/assetlinks.json',
+  '/screenshots',
 ];
 
 function isPublicPath(pathname: string): boolean {

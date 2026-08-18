@@ -64,12 +64,21 @@ import {
   updateServiceAction,
 } from '@/app/actions';
 
+const OPEN_DAY = { closed: false, window1Start: '09:00', window1End: '19:00', window2Start: '', window2End: '' };
+const CLOSED_DAY = { closed: true, window1Start: '', window1End: '', window2Start: '', window2End: '' };
+// Lun e Dom chiusi, Mar-Sab aperti 09:00-19:00 senza pausa: la stessa
+// configurazione uniforme di prima, ora espressa come 7 giorni.
 const VALID_AVAILABILITY_INPUT = {
-  opensAt: '09:00',
-  closesAt: '19:00',
-  breakStart: '',
-  breakEnd: '',
-  closedWeekdays: [1, 7],
+  days: [CLOSED_DAY, OPEN_DAY, OPEN_DAY, OPEN_DAY, OPEN_DAY, OPEN_DAY, CLOSED_DAY],
+};
+const EXPECTED_WEEKLY_HOURS = {
+  1: [],
+  2: [{ start: '09:00', end: '19:00' }],
+  3: [{ start: '09:00', end: '19:00' }],
+  4: [{ start: '09:00', end: '19:00' }],
+  5: [{ start: '09:00', end: '19:00' }],
+  6: [{ start: '09:00', end: '19:00' }],
+  7: [],
 };
 
 const VALID_ASSISTANT_SETTINGS_INPUT = {
@@ -88,43 +97,56 @@ describe('updateAvailabilityAction', () => {
   });
 
   it('rifiuta input non validi senza toccare Supabase', async () => {
-    const result = await updateAvailabilityAction({ ...VALID_AVAILABILITY_INPUT, opensAt: '9:00' });
+    const invalidDays = [...VALID_AVAILABILITY_INPUT.days];
+    invalidDays[1] = { ...OPEN_DAY, window1Start: '9:00' };
+    const result = await updateAvailabilityAction({ days: invalidDays });
 
     expect(result.success).toBe(false);
     expect(mockUpdateAvailability).not.toHaveBeenCalled();
   });
 
-  it('scrive i dati validati e rivalida la pagina', async () => {
+  it('scrive gli orari validati come weeklyHours e rivalida la pagina', async () => {
     const result = await updateAvailabilityAction(VALID_AVAILABILITY_INPUT);
 
     expect(result).toEqual({ success: true });
-    expect(mockUpdateAvailability).toHaveBeenCalledWith('biz-1', {
-      ...VALID_AVAILABILITY_INPUT,
-      breakStart: null,
-      breakEnd: null,
-    });
+    expect(mockUpdateAvailability).toHaveBeenCalledWith('biz-1', { weeklyHours: EXPECTED_WEEKLY_HOURS });
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
   });
 
-  it('converte una pausa pranzo vuota in breakStart/breakEnd null', async () => {
-    await updateAvailabilityAction(VALID_AVAILABILITY_INPUT);
+  it('un giorno chiuso produce una fascia vuota per quel giorno, anche con testo residuo negli orari', async () => {
+    const daysWithResidualText = [...VALID_AVAILABILITY_INPUT.days];
+    daysWithResidualText[0] = { closed: true, window1Start: '09:00', window1End: '19:00', window2Start: '', window2End: '' };
+
+    await updateAvailabilityAction({ days: daysWithResidualText });
 
     expect(mockUpdateAvailability).toHaveBeenCalledWith(
       'biz-1',
-      expect.objectContaining({ breakStart: null, breakEnd: null })
+      expect.objectContaining({ weeklyHours: expect.objectContaining({ 1: [] }) })
     );
   });
 
-  it('passa la pausa pranzo valorizzata cosi com-e, senza convertirla', async () => {
-    await updateAvailabilityAction({
-      ...VALID_AVAILABILITY_INPUT,
-      breakStart: '13:00',
-      breakEnd: '15:00',
-    });
+  it('una seconda fascia valorizzata (pausa pranzo) produce due finestre per quel giorno', async () => {
+    const daysWithBreak = [...VALID_AVAILABILITY_INPUT.days];
+    daysWithBreak[1] = {
+      closed: false,
+      window1Start: '09:00',
+      window1End: '13:00',
+      window2Start: '15:00',
+      window2End: '20:00',
+    };
+
+    await updateAvailabilityAction({ days: daysWithBreak });
 
     expect(mockUpdateAvailability).toHaveBeenCalledWith(
       'biz-1',
-      expect.objectContaining({ breakStart: '13:00', breakEnd: '15:00' })
+      expect.objectContaining({
+        weeklyHours: expect.objectContaining({
+          2: [
+            { start: '09:00', end: '13:00' },
+            { start: '15:00', end: '20:00' },
+          ],
+        }),
+      })
     );
   });
 

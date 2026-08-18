@@ -20,11 +20,11 @@ jest.mock('@/app/actions', () => ({
 const BUSINESS: BusinessRecord = {
   id: 'biz-1',
   name: 'Barbiere di prova',
-  opensAt: '09:00:00',
-  closesAt: '19:00:00',
-  breakStart: null,
-  breakEnd: null,
-  closedWeekdays: [1, 7],
+  weeklyHours: {
+    1: [], 2: [{ start: '09:00', end: '19:00' }], 3: [{ start: '09:00', end: '19:00' }],
+    4: [{ start: '09:00', end: '19:00' }], 5: [{ start: '09:00', end: '19:00' }],
+    6: [{ start: '09:00', end: '19:00' }], 7: [],
+  },
   timezone: 'Europe/Rome',
   slotGranularityMinutes: 30,
   ownerPhoneNumber: '+390000000000',

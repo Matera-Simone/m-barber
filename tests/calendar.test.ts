@@ -39,6 +39,7 @@ import {
   type AvailabilityService,
 } from '@/lib/calendar';
 import { zonedTimeToUtcMillis } from '@/lib/dateFormat';
+import { getIsoWeekday, type WeeklyHours } from '@/lib/weeklyHours';
 
 // Le funzioni sul percorso caldo ricevono ora il client gia' autenticato
 // (non lo costruiscono piu' da sole, vedi lib/calendar.ts): questo finto
@@ -441,12 +442,21 @@ function futureOpenDayKey(startOffsetDays: number, closedWeekdays: number[]): st
 
 describe('checkDayAvailability', () => {
   const CLOSED_WEEKDAYS = [1, 7];
+  // Un solo giorno aperto tutta la settimana (09:00-19:00, nessuna pausa),
+  // Lun e Dom chiusi: equivalente della vecchia configurazione uniforme,
+  // usato dalla maggior parte dei test qui sotto. I test dedicati a
+  // piu' fasce/pausa nello stesso giorno costruiscono il loro weeklyHours.
+  const WEEKLY_HOURS: WeeklyHours = {
+    1: [],
+    2: [{ start: '09:00', end: '19:00' }],
+    3: [{ start: '09:00', end: '19:00' }],
+    4: [{ start: '09:00', end: '19:00' }],
+    5: [{ start: '09:00', end: '19:00' }],
+    6: [{ start: '09:00', end: '19:00' }],
+    7: [],
+  };
   const BUSINESS: AvailabilityBusinessConfig = {
-    opensAt: '09:00',
-    closesAt: '19:00',
-    breakStart: null,
-    breakEnd: null,
-    closedWeekdays: CLOSED_WEEKDAYS,
+    weeklyHours: WEEKLY_HOURS,
     timezone: 'Europe/Rome',
     slotGranularityMinutes: 30,
     minNoticeHours: 5,
@@ -514,7 +524,17 @@ describe('checkDayAvailability', () => {
 
   it('bug corretto: con un tetto esplicito piu alto esclude comunque la pausa pranzo dagli slot restituiti', async () => {
     mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
-    const businessWithBreak = { ...BUSINESS, breakStart: '13:00', breakEnd: '15:00' };
+    const dayWithBreak = getIsoWeekday(DAY_KEY);
+    const businessWithBreak: AvailabilityBusinessConfig = {
+      ...BUSINESS,
+      weeklyHours: {
+        ...WEEKLY_HOURS,
+        [dayWithBreak]: [
+          { start: '09:00', end: '13:00' },
+          { start: '15:00', end: '19:00' },
+        ],
+      },
+    };
 
     const result = await checkDayAvailability(
       fakeCalendar,
@@ -530,6 +550,55 @@ describe('checkDayAvailability', () => {
     // toglie esattamente i 4 slot da mezz'ora che ci sarebbero altrimenti
     // stati tra le 13:00 e le 15:00.
     expect(result.freeSlots).toHaveLength(16);
+  });
+
+  it('un giorno con un-unica fascia piu corta (es. il sabato) restituisce solo gli slot di quella fascia', async () => {
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+    const saturdayBusiness: AvailabilityBusinessConfig = {
+      ...BUSINESS,
+      weeklyHours: { ...WEEKLY_HOURS, 6: [{ start: '08:00', end: '13:30' }] },
+    };
+    const saturdayKey = futureOpenDayKey(0, [1, 2, 3, 4, 5, 7]); // il prossimo sabato
+
+    const result = await checkDayAvailability(
+      fakeCalendar,
+      saturdayKey,
+      SERVICE,
+      saturdayBusiness,
+      Number.POSITIVE_INFINITY
+    );
+
+    // 08:00-13:30, servizio da 30 minuti: 11 slot (08:00, 08:30, ..., 13:00).
+    expect(result.freeSlots).toHaveLength(11);
+    const firstSlot = new Date(zonedTimeToUtcMillis(saturdayKey, '08:00:00', 'Europe/Rome')).toISOString();
+    const lastSlot = new Date(zonedTimeToUtcMillis(saturdayKey, '13:00:00', 'Europe/Rome')).toISOString();
+    expect(result.freeSlots[0]).toBe(firstSlot);
+    expect(result.freeSlots[result.freeSlots.length - 1]).toBe(lastSlot);
+  });
+
+  it('bug che avrebbe potuto riprodursi: la griglia della seconda fascia riparte dal suo orario di apertura, non da un-unica griglia globale sfasata dalla prima', async () => {
+    // Prima fascia che NON si divide esattamente per la granularita' a
+    // partire da un orario "rotondo" (09:07-13:00, ogni 30 minuti: 09:07,
+    // 09:37, ...) — se la seconda fascia (15:00-16:00) riusasse la stessa
+    // griglia globale invece di ripartire da 15:00, il primo slot
+    // pomeridiano potrebbe non cadere esattamente sull-apertura.
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+    const dayWithOddWindow = getIsoWeekday(DAY_KEY);
+    const business: AvailabilityBusinessConfig = {
+      ...BUSINESS,
+      weeklyHours: {
+        ...WEEKLY_HOURS,
+        [dayWithOddWindow]: [
+          { start: '09:07', end: '10:00' },
+          { start: '15:00', end: '16:00' },
+        ],
+      },
+    };
+
+    const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, business, Number.POSITIVE_INFINITY);
+
+    const fifteenOClock = new Date(zonedTimeToUtcMillis(DAY_KEY, '15:00:00', 'Europe/Rome')).toISOString();
+    expect(result.freeSlots).toContain(fifteenOClock);
   });
 
   it('un giorno di chiusura settimanale restituisce hasAvailability false senza nemmeno interrogare il calendario', async () => {

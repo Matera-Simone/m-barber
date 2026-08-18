@@ -91,7 +91,11 @@ describe('PrenotaPage', () => {
     mockGetBusiness.mockResolvedValue({
       id: 'biz-1',
       timezone: 'Europe/Rome',
-      closedWeekdays: [1, 7],
+      weeklyHours: {
+        1: [], 2: [{ start: '09:00', end: '19:00' }], 3: [{ start: '09:00', end: '19:00' }],
+        4: [{ start: '09:00', end: '19:00' }], 5: [{ start: '09:00', end: '19:00' }],
+        6: [{ start: '09:00', end: '19:00' }], 7: [],
+      },
     });
     mockListServices.mockResolvedValue([
       { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13, extraField: 'ignorato' },

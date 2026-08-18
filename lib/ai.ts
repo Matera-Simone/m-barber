@@ -17,7 +17,6 @@ import {
   checkDayAvailability,
   hasEnoughNotice,
   intervalsOverlap,
-  overlapsBreak,
   rescheduleAppointment,
   type CalendarClient,
 } from './calendar';
@@ -26,6 +25,14 @@ import { formatLocalDateTime, formatOwnerDateTime, toDayKey } from './dateFormat
 import { getAuthenticatedGoogleClient } from './googleAuth';
 import { supabase } from './supabase';
 import { notifyOwner } from './whatsapp';
+import {
+  formatWeeklyHoursForPrompt,
+  getIsoWeekday,
+  hasAnyDayWithMultipleWindows,
+  isWithinAnyWindow,
+  parseWeeklyHours,
+  type WeeklyHours,
+} from './weeklyHours';
 
 // @google/generative-ai e' deprecato (vedi
 // https://github.com/google-gemini/deprecated-generative-ai-js): Google
@@ -36,46 +43,6 @@ import { notifyOwner } from './whatsapp';
 // chat.sendMessage del nuovo SDK la incapsula sempre con ruolo 'user'.
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-const WEEKDAY_NAMES_IT = [
-  'lunedi',
-  'martedi',
-  'mercoledi',
-  'giovedi',
-  'venerdi',
-  'sabato',
-  'domenica',
-];
-
-function formatClosedWeekdays(closedWeekdays: number[]): string {
-  if (closedWeekdays.length === 0) return 'nessun giorno fisso';
-  const names = [...closedWeekdays].sort((a, b) => a - b).map((day) => WEEKDAY_NAMES_IT[day - 1]);
-  if (names.length === 1) return names[0];
-  return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
-}
-
-function formatTime(time: string): string {
-  return time.slice(0, 5);
-}
-
-// Descrive l'orario di apertura al modello, spezzato in due fasce quando il
-// salone ha una pausa pranzo configurata (breakStart/breakEnd), altrimenti
-// come singola fascia continua (il caso di oggi). Nessun controllo
-// deterministico sul rispetto di questi orari: e' il modello a doverli
-// rispettare leggendo questa frase, stesso limite gia' esistente per
-// l'intero orario di apertura (vedi CLAUDE.md, "Debiti noti").
-function formatOpeningHours(business: BusinessConfig): string {
-  const opens = formatTime(business.opensAt);
-  const closes = formatTime(business.closesAt);
-
-  if (!business.breakStart || !business.breakEnd) {
-    return `${opens}-${closes}`;
-  }
-
-  const breakStart = formatTime(business.breakStart);
-  const breakEnd = formatTime(business.breakEnd);
-  return `${opens}-${breakStart} e ${breakEnd}-${closes} (chiuso per pausa pranzo dalle ${breakStart} alle ${breakEnd}: non proporre ne' prenotare in questo intervallo)`;
-}
-
 // Orario di un appuntamento esistente, formattato nel fuso orario locale
 // del salone per essere mostrato al modello (che lo useraa per parlare col
 // cliente). Intl.DateTimeFormat applica da solo l'ora legale/solare
@@ -84,12 +51,7 @@ function formatOpeningHours(business: BusinessConfig): string {
 interface BusinessConfig {
   id: string;
   name: string;
-  opensAt: string;
-  closesAt: string;
-  // null = orario continuo, nessuna pausa (il caso di oggi).
-  breakStart: string | null;
-  breakEnd: string | null;
-  closedWeekdays: number[];
+  weeklyHours: WeeklyHours;
   timezone: string;
   slotGranularityMinutes: number;
   ownerPhoneNumber: string | null;
@@ -127,11 +89,11 @@ function roundDurationToGranularity(
   return rounded;
 }
 
-// addMinutesIso, overlapsBreak, checkDayAvailability e hasEnoughNotice
-// vivono ora in lib/calendar.ts (esportate): la prenotazione a bottoni in
-// /account le riusa direttamente, senza passare da qui — un solo posto
-// dove vive questo calcolo, non duplicato tra motore AI e interfaccia a
-// bottoni.
+// addMinutesIso, checkDayAvailability e hasEnoughNotice vivono ora in
+// lib/calendar.ts (esportate), isWithinAnyWindow in lib/weeklyHours.ts: la
+// prenotazione a bottoni in /account le riusa direttamente, senza passare
+// da qui — un solo posto dove vive questo calcolo, non duplicato tra
+// motore AI e interfaccia a bottoni.
 
 // Configurazione del salone (orari, servizi e le loro durate), letta da
 // Supabase invece che hardcoded nel prompt: cosi lo stesso motore serve
@@ -145,7 +107,7 @@ async function loadBusinessConfig(): Promise<{
   const { data: businessRow, error: businessError } = await supabase
     .from('businesses')
     .select(
-      'id, name, opens_at, closes_at, break_start, break_end, closed_weekdays, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours, google_access_token, google_access_token_expires_at'
+      'id, name, weekly_hours, timezone, slot_granularity_minutes, owner_phone_number, min_notice_hours, google_access_token, google_access_token_expires_at'
     )
     .limit(1)
     .maybeSingle();
@@ -168,11 +130,7 @@ async function loadBusinessConfig(): Promise<{
   const business: BusinessConfig = {
     id: businessRow.id,
     name: businessRow.name,
-    opensAt: businessRow.opens_at,
-    closesAt: businessRow.closes_at,
-    breakStart: businessRow.break_start ?? null,
-    breakEnd: businessRow.break_end ?? null,
-    closedWeekdays: businessRow.closed_weekdays ?? [],
+    weeklyHours: parseWeeklyHours(businessRow.weekly_hours),
     timezone: businessRow.timezone,
     slotGranularityMinutes: businessRow.slot_granularity_minutes,
     ownerPhoneNumber: businessRow.owner_phone_number ?? null,
@@ -241,8 +199,14 @@ Questa data e' sempre quella vera in questo momento, anche se in un turno
 precedente di questa stessa conversazione (anche tu stesso) hai detto o
 calcolato una data diversa: in caso di discrepanza, fidati sempre e solo
 di questo valore, mai di quanto detto prima.
-Orario di apertura: ${formatOpeningHours(business)}, tutti i
-giorni tranne ${formatClosedWeekdays(business.closedWeekdays)}.
+Orario di apertura: ${formatWeeklyHoursForPrompt(business.weeklyHours)}.${
+    hasAnyDayWithMultipleWindows(business.weeklyHours)
+      ? `
+Quando un giorno ha piu' fasce orarie separate da un intervallo (come
+nell'esempio sopra), quell'intervallo e' chiuso: non proporre ne'
+prenotare in quell'orario.`
+      : ''
+  }
 
 Servizi disponibili, con la loro durata:
 ${servicesText}
@@ -632,9 +596,8 @@ function isPendingProposalMatch(
 }
 
 // hasEnoughNotice vive ora in lib/calendar.ts (esportata), notifyOwner in
-// lib/whatsapp.ts — stesso motivo di overlapsBreak/checkDayAvailability
-// sopra: riusate direttamente dalla prenotazione a bottoni in /account,
-// non duplicate.
+// lib/whatsapp.ts — stesso motivo di checkDayAvailability sopra: riusate
+// direttamente dalla prenotazione a bottoni in /account, non duplicate.
 
 const NEEDS_SEPARATE_CONFIRMATION_RESPONSE = {
   success: false,
@@ -1228,12 +1191,17 @@ export async function askReceptionist({
       } else {
         const end = addMinutesIso(start, service.durationMinutes);
         const availability = await checkAvailability(calendarClient, start, end);
-        // Il calendario Google non sa nulla della pausa pranzo: un
+        // Il calendario Google non sa nulla degli orari del salone: un
         // risultato libero (per Google) va comunque forzato a occupato se
-        // lo slot si sovrappone, anche solo parzialmente, alla pausa
-        // configurata. available e' quindi calcolato qui, non copiato
-        // direttamente da availability.available.
-        const available = availability.available && !overlapsBreak(start, end, business);
+        // lo slot cade, anche solo in parte, fuori da una fascia aperta di
+        // quel giorno — che copre sia una pausa pranzo sia un giorno intero
+        // chiuso (weeklyHours[isoWeekday] vuoto = isWithinAnyWindow sempre
+        // false, nessun controllo separato necessario). available e' quindi
+        // calcolato qui, non copiato direttamente da availability.available.
+        const dayKey = toDayKey(new Date(start), business.timezone);
+        const windows = business.weeklyHours[getIsoWeekday(dayKey)] ?? [];
+        const available =
+          availability.available && isWithinAnyWindow(start, end, dayKey, windows, business.timezone);
         response = { ...availability, available };
 
         // La proposta in sospeso riflette sempre l'ultimo controllo reale

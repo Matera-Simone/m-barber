@@ -6,6 +6,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AvailabilityForm from '@/app/components/AvailabilityForm';
 import type { BusinessRecord } from '@/lib/businesses';
+import type { WeeklyHours } from '@/lib/weeklyHours';
 
 const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -17,14 +18,22 @@ jest.mock('@/app/actions', () => ({
   updateAvailabilityAction: (...args: unknown[]) => mockUpdateAvailabilityAction(...args),
 }));
 
+// Lun e Dom chiusi, Mar-Sab aperti 09:00-19:00 senza pausa: stessa
+// configurazione uniforme usata negli altri test di questo ciclo.
+const WEEKLY_HOURS: WeeklyHours = {
+  1: [],
+  2: [{ start: '09:00', end: '19:00' }],
+  3: [{ start: '09:00', end: '19:00' }],
+  4: [{ start: '09:00', end: '19:00' }],
+  5: [{ start: '09:00', end: '19:00' }],
+  6: [{ start: '09:00', end: '19:00' }],
+  7: [],
+};
+
 const BUSINESS: BusinessRecord = {
   id: 'biz-1',
   name: 'Barbiere di prova',
-  opensAt: '09:00:00',
-  closesAt: '19:00:00',
-  breakStart: null,
-  breakEnd: null,
-  closedWeekdays: [1, 7],
+  weeklyHours: WEEKLY_HOURS,
   timezone: 'Europe/Rome',
   slotGranularityMinutes: 30,
   ownerPhoneNumber: '+390000000000',
@@ -33,95 +42,151 @@ const BUSINESS: BusinessRecord = {
   googleAccessTokenExpiresAt: null,
 };
 
+async function openDayModal(user: ReturnType<typeof userEvent.setup>, abbr: string) {
+  await user.click(screen.getByRole('button', { name: new RegExp(`^${abbr}`) }));
+}
+
 describe('AvailabilityForm', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('precompila i campi con i valori attuali del business', () => {
+  it('la riga compatta di un giorno chiuso mostra "Chiuso", senza aprire nessun campo orario', () => {
     render(<AvailabilityForm business={BUSINESS} />);
 
+    expect(screen.getByRole('button', { name: /^Lun/ })).toHaveTextContent('Chiuso');
+    expect(screen.queryByLabelText('Apertura')).not.toBeInTheDocument();
+  });
+
+  it('la riga compatta di un giorno aperto riassume gli orari attuali', () => {
+    render(<AvailabilityForm business={BUSINESS} />);
+
+    expect(screen.getByRole('button', { name: /^Mar/ })).toHaveTextContent('09:00-19:00');
+  });
+
+  it('un tap sulla riga apre la modale con la checkbox e gli orari di quel giorno precompilati', async () => {
+    const user = userEvent.setup();
+    render(<AvailabilityForm business={BUSINESS} />);
+
+    await openDayModal(user, 'Mar');
+
+    expect(screen.getByRole('heading', { name: 'Martedi' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Chiuso' })).not.toBeChecked();
     expect(screen.getByLabelText('Apertura')).toHaveValue('09:00');
     expect(screen.getByLabelText('Chiusura')).toHaveValue('19:00');
-    expect(screen.getByLabelText('Pausa pranzo (inizio)')).toHaveValue('');
-    expect(screen.getByLabelText('Pausa pranzo (fine)')).toHaveValue('');
-    expect(screen.getByRole('checkbox', { name: 'Lun' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Dom' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Mar' })).not.toBeChecked();
   });
 
-  it('precompila la pausa pranzo quando gia configurata', () => {
-    render(
-      <AvailabilityForm business={{ ...BUSINESS, breakStart: '13:00:00', breakEnd: '15:00:00' }} />
-    );
-
-    expect(screen.getByLabelText('Pausa pranzo (inizio)')).toHaveValue('13:00');
-    expect(screen.getByLabelText('Pausa pranzo (fine)')).toHaveValue('15:00');
-  });
-
-  it('invia i dati validati al salvataggio e mostra la conferma', async () => {
-    mockUpdateAvailabilityAction.mockResolvedValue({ success: true });
+  it('precompila la seconda fascia (pausa pranzo) quando gia configurata', async () => {
+    const withBreak: BusinessRecord = {
+      ...BUSINESS,
+      weeklyHours: {
+        ...WEEKLY_HOURS,
+        2: [{ start: '09:00', end: '13:00' }, { start: '15:00', end: '20:00' }],
+      },
+    };
     const user = userEvent.setup();
+    render(<AvailabilityForm business={withBreak} />);
 
+    await openDayModal(user, 'Mar');
+
+    expect(screen.getByLabelText('Seconda fascia, es. dopo pausa pranzo (inizio)')).toHaveValue('15:00');
+    expect(screen.getByLabelText('Seconda fascia (fine)')).toHaveValue('20:00');
+  });
+
+  it('chiudere la modale (Fatto) aggiorna il riassunto nella riga compatta', async () => {
+    const user = userEvent.setup();
     render(<AvailabilityForm business={BUSINESS} />);
 
-    const closesAt = screen.getByLabelText('Chiusura');
-    await user.clear(closesAt);
-    await user.type(closesAt, '20:00');
+    await openDayModal(user, 'Sab');
+    const chiusura = screen.getByLabelText('Chiusura');
+    await user.clear(chiusura);
+    await user.type(chiusura, '13:30');
+    await user.click(screen.getByRole('button', { name: 'Fatto' }));
+
+    expect(screen.getByRole('button', { name: /^Sab/ })).toHaveTextContent('09:00-13:30');
+  });
+
+  it('invia gli orari validati al salvataggio e mostra la conferma', async () => {
+    mockUpdateAvailabilityAction.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    render(<AvailabilityForm business={BUSINESS} />);
+
+    await openDayModal(user, 'Sab');
+    const chiusura = screen.getByLabelText('Chiusura');
+    await user.clear(chiusura);
+    await user.type(chiusura, '13:30');
+    await user.click(screen.getByRole('button', { name: 'Fatto' }));
     await user.click(screen.getByRole('button', { name: /salva/i }));
 
     await waitFor(() => {
       expect(mockUpdateAvailabilityAction).toHaveBeenCalledWith(
-        expect.objectContaining({ closesAt: '20:00' })
+        expect.objectContaining({
+          days: expect.arrayContaining([
+            expect.objectContaining({ closed: false, window1Start: '09:00', window1End: '13:30' }),
+          ]),
+        })
       );
     });
     expect(await screen.findByText('Salvato.')).toBeInTheDocument();
     expect(mockRefresh).toHaveBeenCalled();
   });
 
-  it('mostra un errore di validazione senza chiamare la Server Action se la chiusura precede l-apertura', async () => {
+  it('bug che deve restare corretto: un errore di validazione riapre da sola la modale del giorno sbagliato', async () => {
     const user = userEvent.setup();
-
     render(<AvailabilityForm business={BUSINESS} />);
 
-    const closesAt = screen.getByLabelText('Chiusura');
-    await user.clear(closesAt);
-    await user.type(closesAt, '08:00');
+    await openDayModal(user, 'Mar');
+    const chiusura = screen.getByLabelText('Chiusura');
+    await user.clear(chiusura);
+    await user.type(chiusura, '08:00'); // chiusura prima dell'apertura, non valido
+    await user.click(screen.getByRole('button', { name: 'Fatto' }));
     await user.click(screen.getByRole('button', { name: /salva/i }));
 
     expect(
       await screen.findByText("L'orario di apertura deve precedere quello di chiusura")
     ).toBeInTheDocument();
     expect(mockUpdateAvailabilityAction).not.toHaveBeenCalled();
+    // Il giorno "in errore" resta segnalato con un-icona sulla riga
+    // compatta anche dopo che la modale si e' auto-riaperta e richiusa.
+    expect(screen.getByRole('button', { name: /^Mar/ })).toHaveTextContent('⚠');
   });
 
-  it('mostra un errore di validazione se solo uno tra inizio e fine pausa e compilato', async () => {
+  it('mostra un errore di validazione se solo uno tra inizio e fine della seconda fascia e compilato', async () => {
     const user = userEvent.setup();
-
     render(<AvailabilityForm business={BUSINESS} />);
 
-    await user.type(screen.getByLabelText('Pausa pranzo (inizio)'), '13:00');
+    await openDayModal(user, 'Mar');
+    await user.type(screen.getByLabelText('Seconda fascia, es. dopo pausa pranzo (inizio)'), '13:00');
+    await user.click(screen.getByRole('button', { name: 'Fatto' }));
     await user.click(screen.getByRole('button', { name: /salva/i }));
 
     expect(
-      await screen.findByText('Indica sia inizio che fine della pausa, oppure lasciali entrambi vuoti')
+      await screen.findByText('Indica sia inizio che fine della seconda fascia, oppure lasciali entrambi vuoti')
     ).toBeInTheDocument();
     expect(mockUpdateAvailabilityAction).not.toHaveBeenCalled();
   });
 
-  it('invia la pausa pranzo quando entrambi i campi sono compilati', async () => {
+  it('invia la seconda fascia quando entrambi i campi sono compilati', async () => {
     mockUpdateAvailabilityAction.mockResolvedValue({ success: true });
     const user = userEvent.setup();
-
     render(<AvailabilityForm business={BUSINESS} />);
 
-    await user.type(screen.getByLabelText('Pausa pranzo (inizio)'), '13:00');
-    await user.type(screen.getByLabelText('Pausa pranzo (fine)'), '15:00');
+    await openDayModal(user, 'Mar');
+    const chiusura = screen.getByLabelText('Chiusura');
+    await user.clear(chiusura);
+    await user.type(chiusura, '13:00');
+    await user.type(screen.getByLabelText('Seconda fascia, es. dopo pausa pranzo (inizio)'), '15:00');
+    await user.type(screen.getByLabelText('Seconda fascia (fine)'), '20:00');
+    await user.click(screen.getByRole('button', { name: 'Fatto' }));
     await user.click(screen.getByRole('button', { name: /salva/i }));
 
     await waitFor(() => {
       expect(mockUpdateAvailabilityAction).toHaveBeenCalledWith(
-        expect.objectContaining({ breakStart: '13:00', breakEnd: '15:00' })
+        expect.objectContaining({
+          days: expect.arrayContaining([
+            expect.objectContaining({ window2Start: '15:00', window2End: '20:00' }),
+          ]),
+        })
       );
     });
   });
@@ -132,7 +197,6 @@ describe('AvailabilityForm', () => {
       error: 'Errore nel salvare gli orari. Riprova.',
     });
     const user = userEvent.setup();
-
     render(<AvailabilityForm business={BUSINESS} />);
 
     await user.click(screen.getByRole('button', { name: /salva/i }));

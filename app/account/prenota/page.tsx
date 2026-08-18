@@ -6,6 +6,7 @@ import { getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 import { toDayKey } from '@/lib/dateFormat';
 import { listServices } from '@/lib/services';
+import { getClosedWeekdays } from '@/lib/weeklyHours';
 import BookingFlow from './BookingFlow';
 
 // Stessa riverifica di app/account/page.tsx: il middleware ha gia'
@@ -49,7 +50,7 @@ export default async function PrenotaPage() {
           priceEuros: s.priceEuros,
         }))}
         timezone={business.timezone}
-        closedWeekdays={business.closedWeekdays}
+        closedWeekdays={getClosedWeekdays(business.weeklyHours)}
         // Calcolato qui (fuso del salone), non lasciato al client: il
         // dispositivo del cliente potrebbe trovarsi in un fuso diverso da
         // quello del salone, e "oggi" deve essere lo stesso concetto usato

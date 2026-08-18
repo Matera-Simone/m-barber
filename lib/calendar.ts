@@ -1,6 +1,6 @@
 import { google } from 'googleapis';
-import { toDayKey, zonedTimeToUtcMillis } from './dateFormat';
 import { getOAuthClient } from './googleAuth';
+import { getIsoWeekday, isWithinAnyWindowMillis, windowBoundsMillis, type WeeklyHours } from './weeklyHours';
 
 // Tipo del client Calendar gia' autenticato, costruito una sola volta
 // per turno da chi orchestra (askReceptionist, via
@@ -250,11 +250,7 @@ export async function cancelAppointment(
 // chi lo chiama (il motore AI, o una schermata di prenotazione a
 // bottoni che non passa da Gemini).
 export interface AvailabilityBusinessConfig {
-  opensAt: string;
-  closesAt: string;
-  breakStart: string | null;
-  breakEnd: string | null;
-  closedWeekdays: number[];
+  weeklyHours: WeeklyHours;
   timezone: string;
   slotGranularityMinutes: number;
   minNoticeHours: number;
@@ -265,9 +261,9 @@ export interface AvailabilityService {
   durationMinutes: number;
 }
 
-// Esportata per lo stesso motivo di hasEnoughNotice/overlapsBreak sotto:
-// riusata sia da lib/ai.ts (book/reschedule) sia dalla prenotazione a
-// bottoni in /account, un solo posto dove vive questo calcolo.
+// Esportata per lo stesso motivo di hasEnoughNotice sotto: riusata sia da
+// lib/ai.ts (book/reschedule) sia dalla prenotazione a bottoni in
+// /account, un solo posto dove vive questo calcolo.
 export function addMinutesIso(startIso: string, minutes: number): string {
   const start = new Date(startIso);
   return new Date(start.getTime() + minutes * 60_000).toISOString();
@@ -276,31 +272,6 @@ export function addMinutesIso(startIso: string, minutes: number): string {
 export function hasEnoughNotice(startIso: string, minNoticeHours: number): boolean {
   const hoursUntilStart = (new Date(startIso).getTime() - Date.now()) / 3_600_000;
   return hoursUntilStart >= minNoticeHours;
-}
-
-// Il calendario Google non sa nulla della pausa pranzo del salone (e'
-// configurazione nostra, non un evento sul calendario): la sovrapposizione
-// va calcolata qui, deterministicamente. breakStart/breakEnd sono orari
-// di parete (es. "13:00:00"), la stessa pausa si ripete ogni giorno:
-// vanno ancorati alla data del giorno richiesto (nel fuso del salone)
-// prima di poterli confrontare con start/end, che sono istanti assoluti.
-export function overlapsBreak(
-  startIso: string,
-  endIso: string,
-  business: AvailabilityBusinessConfig
-): boolean {
-  if (!business.breakStart || !business.breakEnd) return false;
-
-  const dayKey = toDayKey(new Date(startIso), business.timezone);
-  const breakStartMillis = zonedTimeToUtcMillis(dayKey, business.breakStart, business.timezone);
-  const breakEndMillis = zonedTimeToUtcMillis(dayKey, business.breakEnd, business.timezone);
-
-  return intervalsOverlap(
-    new Date(startIso).getTime(),
-    new Date(endIso).getTime(),
-    breakStartMillis,
-    breakEndMillis
-  );
 }
 
 // Default per il motore AI: deve solo sapere che il giorno non e' pieno e
@@ -335,20 +306,25 @@ export async function checkDayAvailability(
   business: AvailabilityBusinessConfig,
   maxSlots: number = MAX_DAY_AVAILABILITY_SLOTS
 ): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
-  const [year, month, day] = dayKey.split('-').map(Number);
-  const jsWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  const isoWeekday = jsWeekday === 0 ? 7 : jsWeekday;
-  if (business.closedWeekdays.includes(isoWeekday)) {
+  const isoWeekday = getIsoWeekday(dayKey);
+  const windows = business.weeklyHours[isoWeekday] ?? [];
+  if (windows.length === 0) {
     return { hasAvailability: false, freeSlots: [] };
   }
 
-  const dayStartMillis = zonedTimeToUtcMillis(dayKey, business.opensAt, business.timezone);
-  const dayEndMillis = zonedTimeToUtcMillis(dayKey, business.closesAt, business.timezone);
+  const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
+  const outerStart = windowsMillis[0].start;
+  const outerEnd = windowsMillis[windowsMillis.length - 1].end;
 
+  // Una sola chiamata freebusy per l'intera giornata, dalla prima fascia
+  // all'ultima: se c'e' un buco tra due fasce (es. la pausa pranzo),
+  // freebusy non lo segnala mai come occupato di per se' — l'esclusione
+  // di quel buco viene dalla generazione dei candidati sotto, non da
+  // questa chiamata.
   const { busy } = await checkAvailability(
     calendar,
-    new Date(dayStartMillis).toISOString(),
-    new Date(dayEndMillis).toISOString()
+    new Date(outerStart).toISOString(),
+    new Date(outerEnd).toISOString()
   );
   const busyIntervals = busy
     .filter((interval) => interval.start && interval.end)
@@ -360,22 +336,21 @@ export async function checkDayAvailability(
   const granularityMs = business.slotGranularityMinutes * 60_000;
   const durationMs = service.durationMinutes * 60_000;
 
-  // Candidati: la griglia fissa (ogni slotGranularityMinutes) UNITA a un
-  // candidato esatto per ogni appuntamento esistente — il suo istante di
-  // fine. Un appuntamento che finisce fuori griglia (es. un servizio da 45
-  // minuti che inizia in punto, su una griglia a 30) lascerebbe altrimenti
-  // un buco reale invisibile alla sola griglia: bug riprodotto con un
-  // appuntamento 9:00-9:45 su griglia a 30 minuti, dove le 9:45 (libere)
-  // non venivano mai proposte. Un Set unifica i due insiemi e scarta i
-  // duplicati esatti (es. un appuntamento che finisce esattamente su un
-  // orario di griglia).
+  // Candidati: la griglia fissa (ogni slotGranularityMinutes) riparte da
+  // capo per OGNI fascia, non da un'unica griglia globale sull'intera
+  // giornata — altrimenti il primo slot dopo un buco (es. le 15:00 dopo
+  // una pausa 13:00-15:00) potrebbe non cadere esattamente sull'orario di
+  // apertura della fascia, se granularita' e orario di apertura non si
+  // dividono esattamente. Unita a un candidato esatto per ogni appuntamento
+  // esistente — il suo istante di fine — per lo stesso motivo di sempre: un
+  // appuntamento che finisce fuori griglia (es. un servizio da 45 minuti su
+  // una griglia a 30) lascerebbe altrimenti un buco reale invisibile alla
+  // sola griglia. Un Set unifica gli insiemi e scarta i duplicati esatti.
   const candidateMillis = new Set<number>();
-  for (
-    let slotStart = dayStartMillis;
-    slotStart + durationMs <= dayEndMillis;
-    slotStart += granularityMs
-  ) {
-    candidateMillis.add(slotStart);
+  for (const win of windowsMillis) {
+    for (let slotStart = win.start; slotStart + durationMs <= win.end; slotStart += granularityMs) {
+      candidateMillis.add(slotStart);
+    }
   }
   for (const b of busyIntervals) {
     candidateMillis.add(b.end);
@@ -386,12 +361,15 @@ export async function checkDayAvailability(
 
   for (const slotStart of sortedCandidates) {
     const slotEnd = slotStart + durationMs;
-    if (slotEnd > dayEndMillis) continue;
+    // Sostituisce sia il vecchio confronto con la chiusura globale sia
+    // overlapsBreak in un solo controllo positivo: un candidato che
+    // sarebbe caduto dentro un buco tra due fasce semplicemente non e'
+    // "dentro nessuna fascia", a prescindere dal motivo del buco.
+    if (!isWithinAnyWindowMillis(slotStart, slotEnd, windowsMillis)) continue;
 
     const slotStartIso = new Date(slotStart).toISOString();
 
     if (!hasEnoughNotice(slotStartIso, business.minNoticeHours)) continue;
-    if (overlapsBreak(slotStartIso, new Date(slotEnd).toISOString(), business)) continue;
     if (busyIntervals.some((b) => intervalsOverlap(slotStart, slotEnd, b.start, b.end))) continue;
 
     freeSlots.push(slotStartIso);

@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.mbarber.app",
+      "sha256_cert_fingerprints": ["A8:E7:20:5B:B1:32:78:57:A2:F1:85:13:2C:1A:98:BF:0B:4A:3A:85:D9:C1:C0:13:00:0E:94:95:4F:13:0D:01"]
+    }
+  }
+]

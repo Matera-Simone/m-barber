@@ -26,6 +26,11 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // (cache.addAll) e servito quello statico quando la rete non risponde a una
 // navigazione — senza questa riga, cache.addAll avrebbe cachato la risposta
 // di redirect a /login invece della pagina offline vera.
+// /.well-known/assetlinks.json: verifica Digital Asset Links richiesta da
+// Google Play per il pacchetto TWA (collega l'app Android al dominio) — la
+// legge un servizio automatico di Google, senza sessione e senza seguire
+// redirect: senza questa riga sarebbe stata rediretta a /login come ogni
+// altro percorso non pubblico.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
@@ -35,6 +40,7 @@ const PUBLIC_PATHS = [
   '/services',
   '/offline.html',
   '/sw.js',
+  '/.well-known/assetlinks.json',
 ];
 
 function isPublicPath(pathname: string): boolean {

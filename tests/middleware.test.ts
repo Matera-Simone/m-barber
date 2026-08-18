@@ -93,6 +93,14 @@ describe('middleware', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('non reindirizza /.well-known/assetlinks.json anche senza sessione (verificato da Google Play, non da un browser con login)', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+
+    const res = await middleware(makeRequest('/.well-known/assetlinks.json'));
+
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('lascia passare un percorso protetto se autenticato', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
 

@@ -21,7 +21,16 @@ export function GET() {
     {
       name: 'M-Barber App',
       short_name: 'M-Barber App',
-      start_url: '/account',
+      // "/account/login" (pubblica), non "/account": senza sessione
+      // cliente il middleware reindirizza "/account" a "/account/login" con
+      // un 307 — stesso bug gia' corretto per il manifest admin
+      // (app/manifest.webmanifest/route.ts): PWABuilder leggeva quel
+      // redirect invece della pagina vera e non rilevava il service
+      // worker. Un cliente gia' loggato che riapre l'app installata non se
+      // ne accorge: /account/login lo rimanda a /account (vedi
+      // middleware.ts, CLIENT_AUTHENTICATED_REDIRECT_PATHS). scope resta
+      // "/account": /account/login e' comunque un suo sottopercorso.
+      start_url: '/account/login',
       scope: '/account',
       display: 'standalone',
       // Bianco, non il colore reale dell'app (#15181B): vedi lo stesso

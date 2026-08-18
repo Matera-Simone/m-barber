@@ -469,6 +469,28 @@ open/close vive in `AccountShell` — prima esisteva anche un FAB
 indipendente in `BookingFlow`, rimosso apposta per non avere due ingressi
 alla stessa cosa).
 
+`public/sw.js` aveva un handler `fetch` deliberatamente vuoto (nessuna
+cache, mai — solo per soddisfare il requisito minimo di installabilita'
+PWA su Chrome/Android): PWABuilder lo segnalava come service worker
+senza funzionalita' offline, bloccando la generazione di un pacchetto
+per gli store. Estesa con una cache reale ma ristretta a due categorie
+sicure, per non intaccare il principio che l'ha reso vuoto finora (dati
+in tempo reale, mai una copia vecchia): (1) gli asset di Next.js sotto
+`/_next/static/` (percorso con hash del contenuto, quindi cache-first
+senza rischio di servire qualcosa di obsoleto), popolati in cache alla
+prima richiesta reale, non precaricati a build time — nessuna
+integrazione con l'hashing dei chunk di Next; (2) `public/offline.html`
+(pagina statica autonoma, nessuna risorsa esterna), precaricata
+all'installazione e mostrata solo quando la rete non risponde a una
+navigazione, mai una versione vecchia della pagina vera. Le pagine
+dinamiche (dashboard, area cliente) restano sempre network-only, come
+prima. Bug reale trovato mentre si implementava: ne' `/sw.js` ne' il
+nuovo `/offline.html` erano nella whitelist di `middleware.ts` — un
+cliente senza sessione admin li avrebbe visti rediretti a `/login`,
+quindi `cache.addAll` in fase di installazione avrebbe precaricato la
+risposta di redirect invece della pagina offline vera. Aggiunti
+entrambi a `PUBLIC_PATHS`.
+
 ## Prossimi anelli, in ordine
 
 1. Whitelist esplicita e protocollo di escalation come logica vera,

@@ -22,6 +22,10 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // /chat e /api/webchat (canale pubblico via QR/link condiviso, separato
 // dall'area cliente /account) sono stati rimossi: mai stati messi in
 // circolazione, l'area cliente installabile resta solo /account.
+// /offline.html e /sw.js: precaricati dal service worker all'installazione
+// (cache.addAll) e servito quello statico quando la rete non risponde a una
+// navigazione — senza questa riga, cache.addAll avrebbe cachato la risposta
+// di redirect a /login invece della pagina offline vera.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
@@ -29,6 +33,8 @@ const PUBLIC_PATHS = [
   '/icon-192.png',
   '/icon-512.png',
   '/services',
+  '/offline.html',
+  '/sw.js',
 ];
 
 function isPublicPath(pathname: string): boolean {

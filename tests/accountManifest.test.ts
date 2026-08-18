@@ -26,6 +26,18 @@ describe('GET /account/manifest.webmanifest', () => {
     ]);
   });
 
+  it('dichiara description, id, orientation e categories richiesti da PWABuilder', async () => {
+    const response = GET();
+    const body = await response.json();
+
+    expect(body.description).toBe(
+      'Prenota il tuo appuntamento al salone M-Barber in pochi tocchi, direttamente dal telefono.'
+    );
+    expect(body.id).toBe('/account');
+    expect(body.orientation).toBe('portrait');
+    expect(body.categories).toEqual(['business', 'lifestyle']);
+  });
+
   it('si chiama "M-Barber App", come la dashboard admin (richiesta esplicita)', async () => {
     const response = GET();
     const body = await response.json();

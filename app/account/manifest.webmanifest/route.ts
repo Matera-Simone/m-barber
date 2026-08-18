@@ -51,6 +51,34 @@ export function GET() {
         { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
         { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
       ],
+      // form_factor "narrow" per tutti: sono screenshot reali del flusso
+      // mobile (schermate della prenotazione), mai adattati a desktop.
+      screenshots: [
+        {
+          src: '/screenshots/scelta-servizio.png',
+          sizes: '985x2048',
+          type: 'image/png',
+          form_factor: 'narrow',
+        },
+        {
+          src: '/screenshots/selezione-orario.png',
+          sizes: '1011x2048',
+          type: 'image/png',
+          form_factor: 'narrow',
+        },
+        {
+          src: '/screenshots/riepilogo-prenotazione.png',
+          sizes: '1001x2048',
+          type: 'image/png',
+          form_factor: 'narrow',
+        },
+        {
+          src: '/screenshots/conferma.png',
+          sizes: '1007x2048',
+          type: 'image/png',
+          form_factor: 'narrow',
+        },
+      ],
     },
     { headers: { 'Content-Type': 'application/manifest+json' } }
   );

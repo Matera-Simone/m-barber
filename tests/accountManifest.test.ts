@@ -26,6 +26,23 @@ describe('GET /account/manifest.webmanifest', () => {
     ]);
   });
 
+  it('elenca 4 screenshot del flusso di prenotazione, tutti form_factor narrow', async () => {
+    const response = GET();
+    const body = await response.json();
+
+    expect(body.screenshots).toEqual([
+      { src: '/screenshots/scelta-servizio.png', sizes: '985x2048', type: 'image/png', form_factor: 'narrow' },
+      { src: '/screenshots/selezione-orario.png', sizes: '1011x2048', type: 'image/png', form_factor: 'narrow' },
+      {
+        src: '/screenshots/riepilogo-prenotazione.png',
+        sizes: '1001x2048',
+        type: 'image/png',
+        form_factor: 'narrow',
+      },
+      { src: '/screenshots/conferma.png', sizes: '1007x2048', type: 'image/png', form_factor: 'narrow' },
+    ]);
+  });
+
   it('dichiara description, id, orientation e categories richiesti da PWABuilder', async () => {
     const response = GET();
     const body = await response.json();

@@ -8,7 +8,8 @@ describe('GET /manifest.webmanifest', () => {
     expect(body).toEqual({
       name: 'M-Barber App',
       short_name: 'M-Barber App',
-      start_url: '/',
+      start_url: '/login',
+      scope: '/',
       display: 'standalone',
       background_color: '#FFFFFF',
       theme_color: '#15181B',
@@ -17,5 +18,13 @@ describe('GET /manifest.webmanifest', () => {
         { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
       ],
     });
+  });
+
+  it('start_url e pubblica (/login), non la dashboard protetta: un crawler o un installer non deve mai passare da un redirect per trovare manifest/service worker', async () => {
+    const response = GET();
+    const body = await response.json();
+
+    expect(body.start_url).toBe('/login');
+    expect(body.scope).toBe('/');
   });
 });

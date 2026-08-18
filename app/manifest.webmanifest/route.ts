@@ -9,7 +9,18 @@ export function GET() {
     {
       name: 'M-Barber App',
       short_name: 'M-Barber App',
-      start_url: '/',
+      // "/login" (pubblica), non "/": la root richiede una sessione admin
+      // e senza sessione il middleware la reindirizza a /login con un 307 —
+      // PWABuilder (e qualunque crawler che non segue la navigazione come
+      // un browser reale) leggeva quel redirect invece della pagina vera e
+      // non rilevava il service worker. Un professionista gia' loggato che
+      // riapre l'app installata non se ne accorge: /login stesso lo
+      // rimanda a "/" (vedi middleware.ts, redirect gia' esistente per chi
+      // e' autenticato). scope esplicito a "/" perche' l'app installata
+      // deve restare libera di navigare oltre /login (dashboard,
+      // impostazioni), non solo dentro quella singola pagina.
+      start_url: '/login',
+      scope: '/',
       display: 'standalone',
       // Bianco (non #15181B, il colore reale dell'app): questo campo
       // colora solo lo splash screen nativo mostrato all'avvio, prima

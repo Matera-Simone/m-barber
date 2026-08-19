@@ -4,7 +4,7 @@
     "target": {
       "namespace": "android_app",
       "package_name": "com.mbarber.app",
-      "sha256_cert_fingerprints": ["A8:E7:20:5B:B1:32:78:57:A2:F1:85:13:2C:1A:98:BF:0B:4A:3A:85:D9:C1:C0:13:00:0E:94:95:4F:13:0D:01"]
+      "sha256_cert_fingerprints": ["DE:E7:A4:E9:FE:DC:41:4D:0A:14:E1:AF:FD:6C:93:AA:4E:39:0B:70:53:CC:3F:34:B6:02:BE:89:0A:22:81:3A"]
     }
   }
 ]

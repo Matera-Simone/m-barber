@@ -4,20 +4,28 @@ jest.mock('@/lib/supabase', () => {
   const mockOrder = jest.fn(() => ({ limit: mockLimit }));
   const mockEq = jest.fn(() => ({ order: mockOrder }));
   const mockSelect = jest.fn(() => ({ eq: mockEq }));
+  const mockDeleteEq = jest.fn();
+  const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
   const mockFrom = jest.fn(() => ({
     insert: mockInsert,
     select: mockSelect,
+    delete: mockDelete,
   }));
 
   return {
     supabase: { from: mockFrom },
-    __mocks: { mockFrom, mockInsert, mockSelect, mockEq, mockOrder, mockLimit },
+    __mocks: { mockFrom, mockInsert, mockSelect, mockEq, mockOrder, mockLimit, mockDelete, mockDeleteEq },
   };
 });
 
-import { logAppointmentEvent, listRecentAppointmentEvents } from '@/lib/appointmentEvents';
+import {
+  deleteAppointmentEventsForPhone,
+  logAppointmentEvent,
+  listRecentAppointmentEvents,
+} from '@/lib/appointmentEvents';
 
-const { mockFrom, mockInsert, mockEq, mockOrder, mockLimit } = jest.requireMock('@/lib/supabase').__mocks;
+const { mockFrom, mockInsert, mockEq, mockOrder, mockLimit, mockDelete, mockDeleteEq } =
+  jest.requireMock('@/lib/supabase').__mocks;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -129,5 +137,30 @@ describe('listRecentAppointmentEvents', () => {
     const result = await listRecentAppointmentEvents('biz-1');
 
     expect(result).toEqual([]);
+  });
+});
+
+describe('deleteAppointmentEventsForPhone', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('elimina tutte le righe per numero di telefono e restituisce true', async () => {
+    mockDeleteEq.mockResolvedValue({ error: null });
+
+    const ok = await deleteAppointmentEventsForPhone('391234567890');
+
+    expect(ok).toBe(true);
+    expect(mockFrom).toHaveBeenCalledWith('appointment_events');
+    expect(mockDelete).toHaveBeenCalled();
+    expect(mockDeleteEq).toHaveBeenCalledWith('phone_number', '391234567890');
+  });
+
+  it('restituisce false se la cancellazione fallisce, senza esplodere', async () => {
+    mockDeleteEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const ok = await deleteAppointmentEventsForPhone('391234567890');
+
+    expect(ok).toBe(false);
   });
 });

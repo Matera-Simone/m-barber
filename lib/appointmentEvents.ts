@@ -48,6 +48,23 @@ export async function logAppointmentEvent(input: AppointmentEventInput): Promise
   }
 }
 
+// Per la cancellazione account: l'utente ha chiesto esplicitamente di
+// rimuovere anche queste righe (non solo anonimizzarle), pur essendo il
+// log usato per il resoconto dell'admin — decisione consapevole,
+// verificata con l'utente prima di implementarla, non presa da sola qui.
+export async function deleteAppointmentEventsForPhone(phoneNumber: string): Promise<boolean> {
+  const { error } = await supabase
+    .from(APPOINTMENT_EVENTS_TABLE)
+    .delete()
+    .eq('phone_number', phoneNumber);
+
+  if (error) {
+    console.error("Errore nell'eliminare gli eventi appuntamento del cliente su Supabase:", error);
+    return false;
+  }
+  return true;
+}
+
 export interface AppointmentEventRecord {
   eventType: AppointmentEventType;
   actor: AppointmentEventActor;

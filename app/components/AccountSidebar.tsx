@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarPlus, LayoutDashboard, LogOut } from 'lucide-react';
+import { CalendarPlus, LayoutDashboard, LogOut, User } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { logoutClientAction } from '@/app/account/actions';
@@ -13,6 +13,7 @@ interface AccountSidebarProps {
 const NAV_ITEMS = [
   { href: '/account', label: 'Dashboard', Icon: LayoutDashboard },
   { href: '/account/prenota', label: 'Prenota', Icon: CalendarPlus },
+  { href: '/account/profilo', label: 'Profilo', Icon: User },
 ];
 
 /**

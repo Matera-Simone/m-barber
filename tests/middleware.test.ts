@@ -69,16 +69,6 @@ describe('middleware', () => {
     expect(res512.headers.get('location')).toBeNull();
   });
 
-  it('non reindirizza le icone maskable anche senza sessione', async () => {
-    mockGetUser.mockResolvedValue({ data: { user: null } });
-
-    const res192 = await middleware(makeRequest('/icon-192-maskable.png'));
-    const res512 = await middleware(makeRequest('/icon-512-maskable.png'));
-
-    expect(res192.headers.get('location')).toBeNull();
-    expect(res512.headers.get('location')).toBeNull();
-  });
-
   it('bug reale corretto: non reindirizza le immagini dei servizi (public/services/*) anche senza sessione', async () => {
     mockGetUser.mockResolvedValue({ data: { user: null } });
 

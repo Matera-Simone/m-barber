@@ -109,6 +109,14 @@ describe('middleware', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('non reindirizza /privacy anche senza sessione (link pubblico, richiesto per Google Play)', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+
+    const res = await middleware(makeRequest('/privacy'));
+
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('lascia passare un percorso protetto se autenticato', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
 

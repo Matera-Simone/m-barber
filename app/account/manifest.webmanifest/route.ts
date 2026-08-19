@@ -47,9 +47,20 @@ export function GET() {
       // commento in app/manifest.webmanifest/route.ts.
       background_color: '#FFFFFF',
       theme_color: '#15181B',
+      // "any" (trasparente) resta per i contesti che sanno gestirla da
+      // soli; "maskable" e' l'icona reale usata per l'icona home/splash
+      // adattiva Android — deve avere per forza uno sfondo pieno: un logo
+      // nero su un'icona trasparente diventerebbe invisibile su uno sfondo
+      // di sistema scuro (bug reale segnalato dal telefono). Sfondo bianco
+      // puro (#FFFFFF), lo stesso identico valore di background_color qui
+      // sopra: un bianco anche solo leggermente diverso (es. #FEFEFE)
+      // aveva gia' causato una cucitura visibile nello splash nativo in un
+      // ciclo precedente di questo progetto.
       icons: [
-        { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-        { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+        { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/icon-192-maskable.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+        { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       ],
       // form_factor "narrow" per tutti: sono screenshot reali del flusso
       // mobile (schermate della prenotazione), mai adattati a desktop.

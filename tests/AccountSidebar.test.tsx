@@ -30,6 +30,12 @@ describe('AccountSidebar', () => {
     expect(screen.getByRole('link', { name: 'Prenota' })).not.toHaveClass('bg-rust/15');
   });
 
+  it('mostra la voce Profilo, che porta a /account/profilo', () => {
+    render(<AccountSidebar isOpen onClose={jest.fn()} />);
+
+    expect(screen.getByRole('link', { name: 'Profilo' })).toHaveAttribute('href', '/account/profilo');
+  });
+
   it('evidenzia la voce Prenota come attiva quando il percorso corrente e /account/prenota', () => {
     mockUsePathname.mockReturnValue('/account/prenota');
 

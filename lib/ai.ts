@@ -567,6 +567,20 @@ async function saveSessionState(
   }
 }
 
+// Per la cancellazione account: la cronologia della conversazione
+// (WhatsApp/chat) e' dato del cliente tanto quanto la prenotazione stessa
+// — esportata perche' app/account/actions.ts la richiama, un solo posto
+// dove vive la tabella conversation_sessions.
+export async function deleteConversationSession(phone: string): Promise<boolean> {
+  const { error } = await supabase.from(CONVERSATION_SESSIONS_TABLE).delete().eq('phone_number', phone);
+
+  if (error) {
+    console.error("Errore nell'eliminare lo stato della conversazione su Supabase:", error);
+    return false;
+  }
+  return true;
+}
+
 // Una proposta in sospeso scade dopo un po': non deve restare confermabile
 // a tempo indeterminato da un messaggio arrivato per coincidenza molto piu'
 // tardi, magari fuori contesto.

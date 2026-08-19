@@ -29,10 +29,13 @@ jest.mock('@/lib/supabase', () => {
   const mockSelect = jest.fn(() => ({ eq: mockEqPhone }));
   const mockUpdateEq = jest.fn();
   const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
+  const mockDeleteEq = jest.fn();
+  const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
   const mockFrom = jest.fn(() => ({
     insert: mockInsert,
     select: mockSelect,
     update: mockUpdate,
+    delete: mockDelete,
   }));
 
   return {
@@ -48,6 +51,8 @@ jest.mock('@/lib/supabase', () => {
       mockSelect,
       mockUpdateEq,
       mockUpdate,
+      mockDeleteEq,
+      mockDelete,
       mockGte,
       mockLt,
       mockOrderToday,
@@ -57,6 +62,7 @@ jest.mock('@/lib/supabase', () => {
 
 import {
   cancelAppointmentRecord,
+  deleteAppointmentsForPhone,
   findUniqueActiveAppointment,
   groupUpcomingAppointmentsByDay,
   hasActiveAppointmentOnDay,
@@ -78,6 +84,8 @@ const {
   mockEqPhone,
   mockUpdateEq,
   mockUpdate,
+  mockDeleteEq,
+  mockDelete,
   mockGte,
   mockLt,
   mockOrderToday,
@@ -845,5 +853,30 @@ describe('groupUpcomingAppointmentsByDay', () => {
 
     const future = result.flatMap((g) => g.appointments).find((a) => a.id === 'future');
     expect(future?.isDuplicate).toBe(false);
+  });
+});
+
+describe('deleteAppointmentsForPhone', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('elimina tutte le righe per numero di telefono, qualunque sia lo status, e restituisce true', async () => {
+    mockDeleteEq.mockResolvedValue({ error: null });
+
+    const ok = await deleteAppointmentsForPhone('391234567890');
+
+    expect(ok).toBe(true);
+    expect(mockFrom).toHaveBeenCalledWith('appointments');
+    expect(mockDelete).toHaveBeenCalled();
+    expect(mockDeleteEq).toHaveBeenCalledWith('phone_number', '391234567890');
+  });
+
+  it('restituisce false se la cancellazione fallisce, senza esplodere', async () => {
+    mockDeleteEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const ok = await deleteAppointmentsForPhone('391234567890');
+
+    expect(ok).toBe(false);
   });
 });

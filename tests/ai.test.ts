@@ -112,6 +112,8 @@ jest.mock('@/lib/supabase', () => {
   const mockSessionEq = jest.fn(() => ({ maybeSingle: mockSessionMaybeSingle }));
   const mockSessionSelect = jest.fn(() => ({ eq: mockSessionEq }));
   const mockUpsert = jest.fn();
+  const mockSessionDeleteEq = jest.fn();
+  const mockSessionDelete = jest.fn(() => ({ eq: mockSessionDeleteEq }));
 
   // appointments: .insert(...) / .select(...).eq().eq().gt().order() / .update(...).eq()
   const mockAppointmentsInsert = jest.fn();
@@ -142,7 +144,7 @@ jest.mock('@/lib/supabase', () => {
     if (table === 'clients') {
       return { select: mockClientsSelect, upsert: mockClientsUpsert };
     }
-    return { select: mockSessionSelect, upsert: mockUpsert };
+    return { select: mockSessionSelect, upsert: mockUpsert, delete: mockSessionDelete };
   });
 
   return {
@@ -160,6 +162,8 @@ jest.mock('@/lib/supabase', () => {
       mockSessionEq,
       mockSessionMaybeSingle,
       mockUpsert,
+      mockSessionDelete,
+      mockSessionDeleteEq,
       mockAppointmentsInsert,
       mockAppointmentsOrder,
       mockAppointmentsGt,
@@ -175,7 +179,7 @@ jest.mock('@/lib/supabase', () => {
   };
 });
 
-import { askReceptionist, getVisibleHistory } from '@/lib/ai';
+import { askReceptionist, deleteConversationSession, getVisibleHistory } from '@/lib/ai';
 import { formatOwnerDateTime, zonedTimeToUtcMillis } from '@/lib/dateFormat';
 
 const { mockSendMessage, mockGetHistory, mockChatsCreate } =
@@ -198,6 +202,8 @@ const {
   mockServicesEq,
   mockSessionMaybeSingle,
   mockUpsert,
+  mockSessionDelete,
+  mockSessionDeleteEq,
   mockAppointmentsInsert,
   mockAppointmentsOrder,
   mockAppointmentsUpdateEq,
@@ -2960,5 +2966,29 @@ describe('askReceptionist', () => {
       expect(messages).toEqual([]);
       jest.useRealTimers();
     });
+  });
+});
+
+describe('deleteConversationSession', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('elimina la riga per numero di telefono e restituisce true', async () => {
+    mockSessionDeleteEq.mockResolvedValue({ error: null });
+
+    const ok = await deleteConversationSession('391234567890');
+
+    expect(ok).toBe(true);
+    expect(mockSessionDelete).toHaveBeenCalled();
+    expect(mockSessionDeleteEq).toHaveBeenCalledWith('phone_number', '391234567890');
+  });
+
+  it('restituisce false se la cancellazione fallisce, senza esplodere', async () => {
+    mockSessionDeleteEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const ok = await deleteConversationSession('391234567890');
+
+    expect(ok).toBe(false);
   });
 });

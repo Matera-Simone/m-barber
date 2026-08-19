@@ -1,10 +1,17 @@
 const mockRegisterClient = jest.fn();
 const mockVerifyClientPassword = jest.fn();
 const mockGetClientName = jest.fn();
+const mockDeleteClient = jest.fn();
 jest.mock('@/lib/clients', () => ({
   registerClient: (...args: unknown[]) => mockRegisterClient(...args),
   verifyClientPassword: (...args: unknown[]) => mockVerifyClientPassword(...args),
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
+  deleteClient: (...args: unknown[]) => mockDeleteClient(...args),
+}));
+
+const mockDeleteConversationSession = jest.fn();
+jest.mock('@/lib/ai', () => ({
+  deleteConversationSession: (...args: unknown[]) => mockDeleteConversationSession(...args),
 }));
 
 const mockCreateClientSessionToken = jest.fn();
@@ -34,14 +41,18 @@ jest.mock('next/navigation', () => ({
 
 const mockFindActiveAppointments = jest.fn();
 const mockCancelAppointmentRecord = jest.fn();
+const mockDeleteAppointmentsForPhone = jest.fn();
 jest.mock('@/lib/appointments', () => ({
   findActiveAppointments: (...args: unknown[]) => mockFindActiveAppointments(...args),
   cancelAppointmentRecord: (...args: unknown[]) => mockCancelAppointmentRecord(...args),
+  deleteAppointmentsForPhone: (...args: unknown[]) => mockDeleteAppointmentsForPhone(...args),
 }));
 
 const mockLogAppointmentEvent = jest.fn();
+const mockDeleteAppointmentEventsForPhone = jest.fn();
 jest.mock('@/lib/appointmentEvents', () => ({
   logAppointmentEvent: (...args: unknown[]) => mockLogAppointmentEvent(...args),
+  deleteAppointmentEventsForPhone: (...args: unknown[]) => mockDeleteAppointmentEventsForPhone(...args),
 }));
 
 const mockGetBusiness = jest.fn();
@@ -74,6 +85,7 @@ jest.mock('@/lib/webPush', () => ({
 
 import {
   cancelClientAppointmentAction,
+  deleteClientAccountAction,
   loginClientAction,
   logoutClientAction,
   registerClientAction,
@@ -290,5 +302,117 @@ describe('cancelClientAppointmentAction', () => {
       expect.objectContaining({ title: expect.stringContaining('ATTENZIONE') })
     );
     errorSpy.mockRestore();
+  });
+});
+
+describe('deleteClientAccountAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue(BUSINESS);
+    mockGetClientName.mockResolvedValue('Simone Matera');
+    mockFindActiveAppointments.mockResolvedValue([]);
+    mockGetAuthenticatedGoogleClient.mockResolvedValue({ client: 'fake-oauth-client' });
+    mockCancelAppointment.mockResolvedValue({ success: true });
+    mockDeleteAppointmentEventsForPhone.mockResolvedValue(true);
+    mockDeleteAppointmentsForPhone.mockResolvedValue(true);
+    mockDeleteConversationSession.mockResolvedValue(true);
+    mockDeleteClient.mockResolvedValue(true);
+  });
+
+  it('rifiuta senza una sessione cliente valida, senza toccare nulla', async () => {
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await deleteClientAccountAction();
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGetBusiness).not.toHaveBeenCalled();
+    expect(mockDeleteClient).not.toHaveBeenCalled();
+  });
+
+  it('risponde onestamente se il salone non e raggiungibile, senza eliminare nulla', async () => {
+    mockGetBusiness.mockResolvedValue(null);
+
+    const result = await deleteClientAccountAction();
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockDeleteClient).not.toHaveBeenCalled();
+  });
+
+  it('senza prenotazioni attive: elimina eventi, prenotazioni, conversazione e account, poi disconnette e avvisa il professionista', async () => {
+    const result = await deleteClientAccountAction();
+
+    expect(result).toEqual({ success: true });
+    expect(mockCancelAppointment).not.toHaveBeenCalled();
+    expect(mockDeleteAppointmentEventsForPhone).toHaveBeenCalledWith('393664571614');
+    expect(mockDeleteAppointmentsForPhone).toHaveBeenCalledWith('393664571614');
+    expect(mockDeleteConversationSession).toHaveBeenCalledWith('393664571614');
+    expect(mockDeleteClient).toHaveBeenCalledWith('393664571614');
+    expect(mockCookieDelete).toHaveBeenCalledWith('client_session');
+    expect(mockNotifyOwnerPush).toHaveBeenCalledWith(
+      'biz-1',
+      expect.objectContaining({
+        title: 'Account cliente eliminato',
+        body: expect.not.stringContaining('cancellate'),
+      })
+    );
+  });
+
+  it('con una prenotazione attiva: la cancella per davvero su Calendar, registra l-evento, poi elimina tutto il resto', async () => {
+    const appointment = activeAppointment();
+    mockFindActiveAppointments.mockResolvedValue([appointment]);
+
+    const result = await deleteClientAccountAction();
+
+    expect(result).toEqual({ success: true });
+    expect(mockCancelAppointment).toHaveBeenCalledWith('fake-calendar-client', 'evt-1');
+    expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+      businessId: 'biz-1',
+      eventType: 'cancelled',
+      actor: 'client_account',
+      phoneNumber: '393664571614',
+      clientName: 'Simone Matera',
+      serviceName: 'Taglio',
+      startTime: appointment.startTime,
+    });
+    expect(mockDeleteClient).toHaveBeenCalledWith('393664571614');
+    expect(mockNotifyOwnerPush).toHaveBeenCalledWith(
+      'biz-1',
+      expect.objectContaining({ body: expect.stringContaining('cancellate') })
+    );
+  });
+
+  it('bug da prevenire: se la cancellazione reale su Calendar fallisce, non elimina nulla e non disconnette', async () => {
+    mockFindActiveAppointments.mockResolvedValue([activeAppointment()]);
+    mockCancelAppointment.mockResolvedValue({ success: false, reason: 'errore tecnico' });
+
+    const result = await deleteClientAccountAction();
+
+    expect(result.success).toBe(false);
+    expect(mockDeleteAppointmentEventsForPhone).not.toHaveBeenCalled();
+    expect(mockDeleteAppointmentsForPhone).not.toHaveBeenCalled();
+    expect(mockDeleteConversationSession).not.toHaveBeenCalled();
+    expect(mockDeleteClient).not.toHaveBeenCalled();
+    expect(mockCookieDelete).not.toHaveBeenCalled();
+  });
+
+  it('se una delle cancellazioni collegate fallisce, non elimina l-account e non disconnette', async () => {
+    mockDeleteAppointmentsForPhone.mockResolvedValue(false);
+
+    const result = await deleteClientAccountAction();
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockDeleteClient).not.toHaveBeenCalled();
+    expect(mockCookieDelete).not.toHaveBeenCalled();
+  });
+
+  it('se la cancellazione finale dell-account fallisce, risponde onestamente senza disconnettere', async () => {
+    mockDeleteClient.mockResolvedValue(false);
+
+    const result = await deleteClientAccountAction();
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockCookieDelete).not.toHaveBeenCalled();
   });
 });

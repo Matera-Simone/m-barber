@@ -94,6 +94,24 @@ export async function registerClient(
 // registrazione con password): il chiamante non deve distinguere i due
 // casi nel messaggio d'errore, stesso principio del login admin (mai
 // rivelare se e' il numero o la password a essere sbagliati).
+// Elimina l'account cliente stesso (nome, password_hash, timestamp): non
+// c'e' un utente Supabase Auth separato da rimuovere, l'autenticazione
+// cliente e' interamente questa riga (vedi commento in cima al file) —
+// cancellarla e' di per se' "eliminare l'account di autenticazione".
+// Va chiamata per ultima da chi orchestra la cancellazione (dopo aver
+// gia' rimosso prenotazioni/eventi/cronologia collegati), cosi' un
+// fallimento qui non lascia quei dati orfani senza l'account che li
+// possedeva.
+export async function deleteClient(phoneNumber: string): Promise<boolean> {
+  const { error } = await supabase.from(CLIENTS_TABLE).delete().eq('phone_number', phoneNumber);
+
+  if (error) {
+    console.error("Errore nell'eliminare l'account cliente su Supabase:", error);
+    return false;
+  }
+  return true;
+}
+
 export async function verifyClientPassword(phoneNumber: string, password: string): Promise<boolean> {
   const { data, error } = await supabase
     .from(CLIENTS_TABLE)

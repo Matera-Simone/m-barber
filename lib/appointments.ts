@@ -210,6 +210,22 @@ export async function updateAppointmentTime(
   return true;
 }
 
+// Per la cancellazione account (principio "mai inventare": lo storico
+// prenotazioni e' dato del cliente, va rimosso per davvero, non solo
+// nascosto). Chi chiama deve aver gia' cancellato per davvero su Calendar
+// ogni appuntamento ancora attivo (findActiveAppointments +
+// cancelAppointment) prima di arrivare qui: questa funzione cancella solo
+// le righe Supabase, qualunque sia il loro status, non tocca Calendar.
+export async function deleteAppointmentsForPhone(phoneNumber: string): Promise<boolean> {
+  const { error } = await supabase.from(APPOINTMENTS_TABLE).delete().eq('phone_number', phoneNumber);
+
+  if (error) {
+    console.error("Errore nell'eliminare le prenotazioni del cliente su Supabase:", error);
+    return false;
+  }
+  return true;
+}
+
 export async function cancelAppointmentRecord(id: string): Promise<boolean> {
   const { error } = await supabase
     .from(APPOINTMENTS_TABLE)

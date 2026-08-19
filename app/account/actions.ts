@@ -3,11 +3,16 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ActionResult } from '@/app/actions';
-import { logAppointmentEvent } from '@/lib/appointmentEvents';
-import { cancelAppointmentRecord, findActiveAppointments } from '@/lib/appointments';
+import { deleteConversationSession } from '@/lib/ai';
+import { deleteAppointmentEventsForPhone, logAppointmentEvent } from '@/lib/appointmentEvents';
+import {
+  cancelAppointmentRecord,
+  deleteAppointmentsForPhone,
+  findActiveAppointments,
+} from '@/lib/appointments';
 import { getBusiness, updateGoogleTokenCache, type BusinessRecord } from '@/lib/businesses';
 import { buildCalendarClient, cancelAppointment, hasEnoughNotice } from '@/lib/calendar';
-import { getClientName, registerClient, verifyClientPassword } from '@/lib/clients';
+import { deleteClient, getClientName, registerClient, verifyClientPassword } from '@/lib/clients';
 import {
   CLIENT_SESSION_COOKIE,
   createClientSessionToken,
@@ -174,6 +179,89 @@ export async function cancelClientAppointmentAction(appointmentId: string): Prom
       url: '/',
     });
   }
+
+  return { success: true };
+}
+
+/**
+ * Cancellazione account vera e irreversibile, per conformita' Google
+ * Play (diritto alla cancellazione). Ordine deliberato: prima si
+ * cancellano per davvero su Calendar gli appuntamenti ancora attivi
+ * (principio 4 di CLAUDE.md, mai lasciare il mondo reale disallineato
+ * per rincorrere una cancellazione lato database), solo dopo si eliminano
+ * i dati Supabase — e tra questi, la riga clients (l'account stesso, vedi
+ * lib/clients.ts) per ultima: un fallimento a meta' lascia l'account
+ * ancora presente e funzionante, con al massimo dati collegati non
+ * ancora ripuliti (recuperabile riprovando), mai un cliente "sparito" con
+ * dati orfani in giro senza piu' un account a cui ricondurli.
+ *
+ * appointment_events viene eliminato anche lui (non solo anonimizzato):
+ * decisione presa insieme all'utente, non assunta qui — quel log serve
+ * al resoconto dell'admin, ma la richiesta esplicita di cancellazione
+ * copre anche quello.
+ */
+export async function deleteClientAccountAction(): Promise<ActionResult> {
+  const phone = await requireClientPhone();
+  if (!phone) {
+    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
+  }
+
+  const business = await getBusiness();
+  if (!business) {
+    return { success: false, error: 'Configurazione del salone non disponibile al momento.' };
+  }
+
+  const clientName = await getClientName(phone);
+  const activeAppointments = await findActiveAppointments(phone);
+
+  if (activeAppointments.length > 0) {
+    const calendar = await loadAuthenticatedCalendar(business);
+    for (const appointment of activeAppointments) {
+      const outcome = await cancelAppointment(calendar, appointment.calendarEventId);
+      if (!outcome.success) {
+        return {
+          success: false,
+          error:
+            "Non sono riuscito a cancellare una prenotazione ancora attiva: contatta il salone per completare l'eliminazione dell'account.",
+        };
+      }
+      await logAppointmentEvent({
+        businessId: business.id,
+        eventType: 'cancelled',
+        actor: 'client_account',
+        phoneNumber: phone,
+        clientName,
+        serviceName: appointment.serviceName,
+        startTime: appointment.startTime,
+      });
+    }
+  }
+
+  const [eventsDeleted, appointmentsDeleted, conversationDeleted] = await Promise.all([
+    deleteAppointmentEventsForPhone(phone),
+    deleteAppointmentsForPhone(phone),
+    deleteConversationSession(phone),
+  ]);
+  if (!eventsDeleted || !appointmentsDeleted || !conversationDeleted) {
+    return { success: false, error: 'Non sono riuscito a eliminare tutti i dati collegati. Riprova.' };
+  }
+
+  const accountDeleted = await deleteClient(phone);
+  if (!accountDeleted) {
+    return { success: false, error: "Non sono riuscito a eliminare l'account. Riprova." };
+  }
+
+  cookies().delete(CLIENT_SESSION_COOKIE);
+
+  const label = clientName ?? `+${phone}`;
+  await notifyOwnerPush(business.id, {
+    title: 'Account cliente eliminato',
+    body:
+      activeAppointments.length > 0
+        ? `${label} ha eliminato il proprio account. Le prenotazioni attive sono state cancellate.`
+        : `${label} ha eliminato il proprio account.`,
+    url: '/',
+  });
 
   return { success: true };
 }

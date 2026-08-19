@@ -3,17 +3,20 @@ jest.mock('@/lib/supabase', () => {
   const mockEq = jest.fn(() => ({ maybeSingle: mockMaybeSingle }));
   const mockSelect = jest.fn(() => ({ eq: mockEq }));
   const mockUpsert = jest.fn();
-  const mockFrom = jest.fn(() => ({ select: mockSelect, upsert: mockUpsert }));
+  const mockDeleteEq = jest.fn();
+  const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
+  const mockFrom = jest.fn(() => ({ select: mockSelect, upsert: mockUpsert, delete: mockDelete }));
 
   return {
     supabase: { from: mockFrom },
-    __mocks: { mockFrom, mockSelect, mockEq, mockMaybeSingle, mockUpsert },
+    __mocks: { mockFrom, mockSelect, mockEq, mockMaybeSingle, mockUpsert, mockDelete, mockDeleteEq },
   };
 });
 
-import { getClientName, registerClient, upsertClientName, verifyClientPassword } from '@/lib/clients';
+import { deleteClient, getClientName, registerClient, upsertClientName, verifyClientPassword } from '@/lib/clients';
 
-const { mockFrom, mockEq, mockMaybeSingle, mockUpsert } = jest.requireMock('@/lib/supabase').__mocks;
+const { mockFrom, mockEq, mockMaybeSingle, mockUpsert, mockDelete, mockDeleteEq } =
+  jest.requireMock('@/lib/supabase').__mocks;
 
 describe('getClientName', () => {
   beforeEach(() => {
@@ -196,6 +199,31 @@ describe('verifyClientPassword', () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
 
     const ok = await verifyClientPassword('391234567890', 'segreta123');
+
+    expect(ok).toBe(false);
+  });
+});
+
+describe('deleteClient', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('elimina la riga per numero di telefono e restituisce true', async () => {
+    mockDeleteEq.mockResolvedValue({ error: null });
+
+    const ok = await deleteClient('391234567890');
+
+    expect(ok).toBe(true);
+    expect(mockFrom).toHaveBeenCalledWith('clients');
+    expect(mockDelete).toHaveBeenCalled();
+    expect(mockDeleteEq).toHaveBeenCalledWith('phone_number', '391234567890');
+  });
+
+  it('restituisce false se la cancellazione fallisce, senza esplodere', async () => {
+    mockDeleteEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const ok = await deleteClient('391234567890');
 
     expect(ok).toBe(false);
   });

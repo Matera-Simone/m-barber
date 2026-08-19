@@ -35,6 +35,11 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // installazione): stesso motivo di /services e delle icone, e' il
 // browser/store a richiederle come risorsa statica, non un cliente
 // autenticato.
+// /privacy: informativa pubblica richiesta per la pubblicazione su
+// Google Play — deve restare leggibile da chiunque abbia il link,
+// incluso chi non ha mai fatto login (un cliente potenziale, il
+// revisore dello store), non solo dal professionista o da un cliente
+// gia' registrato.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
@@ -43,6 +48,7 @@ const PUBLIC_PATHS = [
   '/icon-512.png',
   '/services',
   '/offline.html',
+  '/privacy',
   '/sw.js',
   '/.well-known/assetlinks.json',
   '/screenshots',

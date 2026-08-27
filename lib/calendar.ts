@@ -285,27 +285,26 @@ export function hasEnoughNotice(startIso: string, minNoticeHours: number): boole
 // gli orari liberi della giornata, non un sottoinsieme.
 const MAX_DAY_AVAILABILITY_SLOTS = 5;
 
-/**
- * Risponde a "c'e' un buco QUALUNQUE in questo giorno?" (diverso da
- * checkAvailability, che risponde solo per uno slot preciso). Nato da un
- * bug reale nel motore AI: con l'agenda piena, il modello continuava a
- * chiedere al cliente di indovinare un altro orario invece di concludere
- * da solo che l'intera giornata non aveva disponibilita'. Riusata ora
- * anche dalla prenotazione a bottoni in /account — stessa funzione,
- * stesso calcolo, mai duplicato. Una sola chiamata freebusy per l'intera
- * fascia di apertura (via checkAvailability, qui riusata solo per il suo
- * campo busy) sostituisce N controlli separati. La sovrapposizione con
- * pausa pranzo, preavviso minimo e giorni di chiusura e' calcolata qui,
- * deterministicamente, mai lasciata dedurre al modello o all'interfaccia
- * che chiama.
- */
-export async function checkDayAvailability(
-  calendar: CalendarClient,
+interface BusyInterval {
+  start: number;
+  end: number;
+}
+
+// Nucleo di calcolo condiviso tra checkDayAvailability (un giorno, busy
+// preso con una chiamata dedicata a quella sola giornata) e
+// checkMonthAvailability (un mese intero, stesso calcolo ripetuto per
+// ogni giorno ma sugli intervalli busy di UNA sola chiamata per tutto il
+// mese) — un solo posto dove vivono le regole vere (fasce orarie,
+// granularita', preavviso minimo, sovrapposizioni), mai duplicate tra i
+// due percorsi. Nessuna chiamata di rete qui dentro: busyIntervals e'
+// gia' quello che chi chiama ha ottenuto da checkAvailability.
+function computeFreeSlotsForDay(
   dayKey: string,
   service: AvailabilityService,
   business: AvailabilityBusinessConfig,
-  maxSlots: number = MAX_DAY_AVAILABILITY_SLOTS
-): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
+  busyIntervals: BusyInterval[],
+  maxSlots: number
+): { hasAvailability: boolean; freeSlots: string[] } {
   const isoWeekday = getIsoWeekday(dayKey);
   const windows = business.weeklyHours[isoWeekday] ?? [];
   if (windows.length === 0) {
@@ -313,26 +312,6 @@ export async function checkDayAvailability(
   }
 
   const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
-  const outerStart = windowsMillis[0].start;
-  const outerEnd = windowsMillis[windowsMillis.length - 1].end;
-
-  // Una sola chiamata freebusy per l'intera giornata, dalla prima fascia
-  // all'ultima: se c'e' un buco tra due fasce (es. la pausa pranzo),
-  // freebusy non lo segnala mai come occupato di per se' — l'esclusione
-  // di quel buco viene dalla generazione dei candidati sotto, non da
-  // questa chiamata.
-  const { busy } = await checkAvailability(
-    calendar,
-    new Date(outerStart).toISOString(),
-    new Date(outerEnd).toISOString()
-  );
-  const busyIntervals = busy
-    .filter((interval) => interval.start && interval.end)
-    .map((interval) => ({
-      start: new Date(interval.start as string).getTime(),
-      end: new Date(interval.end as string).getTime(),
-    }));
-
   const granularityMs = business.slotGranularityMinutes * 60_000;
   const durationMs = service.durationMinutes * 60_000;
 
@@ -377,4 +356,122 @@ export async function checkDayAvailability(
   }
 
   return { hasAvailability: freeSlots.length > 0, freeSlots };
+}
+
+function busyFromFreebusyResult(busy: { start?: string | null; end?: string | null }[]): BusyInterval[] {
+  return busy
+    .filter((interval) => interval.start && interval.end)
+    .map((interval) => ({
+      start: new Date(interval.start as string).getTime(),
+      end: new Date(interval.end as string).getTime(),
+    }));
+}
+
+/**
+ * Risponde a "c'e' un buco QUALUNQUE in questo giorno?" (diverso da
+ * checkAvailability, che risponde solo per uno slot preciso). Nato da un
+ * bug reale nel motore AI: con l'agenda piena, il modello continuava a
+ * chiedere al cliente di indovinare un altro orario invece di concludere
+ * da solo che l'intera giornata non aveva disponibilita'. Riusata ora
+ * anche dalla prenotazione a bottoni in /account — stessa funzione,
+ * stesso calcolo, mai duplicato. Una sola chiamata freebusy per l'intera
+ * fascia di apertura (via checkAvailability, qui riusata solo per il suo
+ * campo busy) sostituisce N controlli separati. La sovrapposizione con
+ * pausa pranzo, preavviso minimo e giorni di chiusura e' calcolata in
+ * computeFreeSlotsForDay, deterministicamente, mai lasciata dedurre al
+ * modello o all'interfaccia che chiama.
+ */
+export async function checkDayAvailability(
+  calendar: CalendarClient,
+  dayKey: string,
+  service: AvailabilityService,
+  business: AvailabilityBusinessConfig,
+  maxSlots: number = MAX_DAY_AVAILABILITY_SLOTS
+): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
+  const isoWeekday = getIsoWeekday(dayKey);
+  const windows = business.weeklyHours[isoWeekday] ?? [];
+  if (windows.length === 0) {
+    return { hasAvailability: false, freeSlots: [] };
+  }
+
+  const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
+  const outerStart = windowsMillis[0].start;
+  const outerEnd = windowsMillis[windowsMillis.length - 1].end;
+
+  // Una sola chiamata freebusy per l'intera giornata, dalla prima fascia
+  // all'ultima: se c'e' un buco tra due fasce (es. la pausa pranzo),
+  // freebusy non lo segnala mai come occupato di per se' — l'esclusione
+  // di quel buco viene dalla generazione dei candidati in
+  // computeFreeSlotsForDay, non da questa chiamata.
+  const { busy } = await checkAvailability(
+    calendar,
+    new Date(outerStart).toISOString(),
+    new Date(outerEnd).toISOString()
+  );
+
+  return computeFreeSlotsForDay(dayKey, service, business, busyFromFreebusyResult(busy), maxSlots);
+}
+
+/**
+ * Come checkDayAvailability, ma per TUTTI i giorni prenotabili di un mese
+ * in una sola volta — una sola chiamata freebusy per l'intero mese
+ * (dall'inizio della prima fascia del primo giorno utile alla fine
+ * dell'ultima fascia dell'ultimo giorno) invece di una per giorno.
+ * Nata per il calendario visuale della prenotazione: deve poter mostrare
+ * subito quali giorni disattivare (nessuno slot libero) senza N
+ * richieste solo per colorare la griglia. Riusa esattamente lo stesso
+ * calcolo di checkDayAvailability (computeFreeSlotsForDay): stesse
+ * regole di apertura/preavviso/sovrapposizione, mai duplicate — cambia
+ * solo quante volte viene invocato e su quali intervalli busy gia' noti
+ * (quelli dell'intero mese, non ricalcolati per ogni giorno). maxSlots=1
+ * per ogni giorno: qui serve solo sapere SE c'e' disponibilita', non
+ * quale sia — la vera lista di orari resta compito di
+ * checkDayAvailability, chiamata solo quando il cliente sceglie
+ * davvero un giorno.
+ */
+export async function checkMonthAvailability(
+  calendar: CalendarClient,
+  monthKey: string,
+  fromDayKey: string,
+  service: AvailabilityService,
+  business: AvailabilityBusinessConfig
+): Promise<Set<string>> {
+  const [year, month] = monthKey.split('-').map(Number);
+  const totalDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+  const dayKeys: string[] = [];
+  for (let d = 1; d <= totalDays; d += 1) {
+    const key = `${monthKey}-${String(d).padStart(2, '0')}`;
+    if (key >= fromDayKey) dayKeys.push(key);
+  }
+  if (dayKeys.length === 0) return new Set();
+
+  let rangeStart: number | null = null;
+  let rangeEnd: number | null = null;
+  for (const key of dayKeys) {
+    const windows = business.weeklyHours[getIsoWeekday(key)] ?? [];
+    if (windows.length === 0) continue;
+    const windowsMillis = windowBoundsMillis(key, windows, business.timezone);
+    const start = windowsMillis[0].start;
+    const end = windowsMillis[windowsMillis.length - 1].end;
+    if (rangeStart === null || start < rangeStart) rangeStart = start;
+    if (rangeEnd === null || end > rangeEnd) rangeEnd = end;
+  }
+  // Nessun giorno aperto in questo mese (configurazione estrema, es. tutto
+  // chiuso): nessuna chiamata a Google da fare, nessun giorno disponibile.
+  if (rangeStart === null || rangeEnd === null) return new Set();
+
+  const { busy } = await checkAvailability(
+    calendar,
+    new Date(rangeStart).toISOString(),
+    new Date(rangeEnd).toISOString()
+  );
+  const busyIntervals = busyFromFreebusyResult(busy);
+
+  const daysWithAvailability = new Set<string>();
+  for (const key of dayKeys) {
+    const { hasAvailability } = computeFreeSlotsForDay(key, service, business, busyIntervals, 1);
+    if (hasAvailability) daysWithAvailability.add(key);
+  }
+  return daysWithAvailability;
 }

@@ -3,9 +3,9 @@ import {
   formatDayHeader,
   formatLocalDateTime,
   formatOwnerDateTime,
+  formatMonthYearLabel,
   formatRelativeDayLabel,
   formatRelativeTime,
-  formatShortWeekdayLabel,
   isMorningSlot,
   toDayKey,
   zonedTimeToUtcMillis,
@@ -192,15 +192,14 @@ describe('isMorningSlot', () => {
   });
 });
 
-describe('formatShortWeekdayLabel', () => {
-  it('restituisce l-abbreviazione del giorno della settimana, senza punto finale', () => {
-    // Fissa: 2026-07-25 e' un sabato.
-    expect(formatShortWeekdayLabel('2026-07-25', TIMEZONE)).toBe('sab');
+describe('formatMonthYearLabel', () => {
+  it('formatta mese e anno, con la maiuscola iniziale', () => {
+    expect(formatMonthYearLabel('2026-09')).toBe('Settembre 2026');
   });
 
-  it('applica il fuso indicato, non un calcolo a mezzanotte UTC', () => {
-    // 2026-01-15 e' un giovedi'.
-    expect(formatShortWeekdayLabel('2026-01-15', TIMEZONE)).toBe('gio');
+  it('genera dinamicamente mese e anno da qualunque chiave, mai fisso', () => {
+    expect(formatMonthYearLabel('2026-12')).toBe('Dicembre 2026');
+    expect(formatMonthYearLabel('2027-01')).toBe('Gennaio 2027');
   });
 });
 

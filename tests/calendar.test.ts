@@ -33,6 +33,7 @@ import {
   checkAvailability,
   checkCalendarConnection,
   checkDayAvailability,
+  checkMonthAvailability,
   getGoogleCalendarUrl,
   rescheduleAppointment,
   type AvailabilityBusinessConfig,
@@ -649,5 +650,134 @@ describe('checkDayAvailability', () => {
     const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
 
     expect(result.freeSlots.filter((slot) => slot === endUtc)).toHaveLength(1);
+  });
+});
+
+// Mese ben avanti nel futuro (mai quello corrente): evita che il
+// preavviso minimo o giorni gia' passati del mese interferiscano con
+// questi test, esattamente come futureOpenDayKey fa per un singolo
+// giorno sopra.
+function futureMonthKey(monthsAhead: number): string {
+  const date = new Date();
+  date.setUTCMonth(date.getUTCMonth() + monthsAhead, 1);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function daysInMonthKey(monthKey: string): number {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+// Trova il numero di giorno del primo giorno del mese che cade sul
+// giorno della settimana richiesto (1=lunedi..7=domenica) — mai scritto
+// a mano, MONTH_KEY cambia a ogni run in base alla data reale.
+function firstDayNumberOnWeekday(monthKey: string, isoWeekdayTarget: number): number {
+  const [year, month] = monthKey.split('-').map(Number);
+  const total = daysInMonthKey(monthKey);
+  for (let d = 1; d <= total; d += 1) {
+    const jsWeekday = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
+    const isoWeekday = jsWeekday === 0 ? 7 : jsWeekday;
+    if (isoWeekday === isoWeekdayTarget) return d;
+  }
+  throw new Error(`Nessun giorno con weekday ${isoWeekdayTarget} in ${monthKey}`);
+}
+
+describe('checkMonthAvailability', () => {
+  const SERVICE: AvailabilityService = { name: 'Taglio', durationMinutes: 30 };
+  const OPEN_ALL_WEEK: WeeklyHours = {
+    1: [{ start: '09:00', end: '19:00' }],
+    2: [{ start: '09:00', end: '19:00' }],
+    3: [{ start: '09:00', end: '19:00' }],
+    4: [{ start: '09:00', end: '19:00' }],
+    5: [{ start: '09:00', end: '19:00' }],
+    6: [{ start: '09:00', end: '19:00' }],
+    7: [{ start: '09:00', end: '19:00' }],
+  };
+  const BUSINESS: AvailabilityBusinessConfig = {
+    weeklyHours: OPEN_ALL_WEEK,
+    timezone: 'Europe/Rome',
+    slotGranularityMinutes: 30,
+    minNoticeHours: 0,
+  };
+  const MONTH_KEY = futureMonthKey(3);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('fa una sola chiamata freebusy per l-intero mese, non una per giorno', async () => {
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+
+    await checkMonthAvailability(fakeCalendar, MONTH_KEY, `${MONTH_KEY}-01`, SERVICE, BUSINESS);
+
+    expect(mockFreebusyQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it('un mese completamente libero restituisce tutti i suoi giorni come disponibili', async () => {
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+
+    const result = await checkMonthAvailability(fakeCalendar, MONTH_KEY, `${MONTH_KEY}-01`, SERVICE, BUSINESS);
+
+    expect(result.size).toBe(daysInMonthKey(MONTH_KEY));
+  });
+
+  it('un giorno completamente occupato non compare tra i giorni disponibili, un giorno vicino libero si', async () => {
+    const busyDayKey = `${MONTH_KEY}-10`;
+    const busyStart = new Date(zonedTimeToUtcMillis(busyDayKey, '09:00:00', 'Europe/Rome')).toISOString();
+    const busyEnd = new Date(zonedTimeToUtcMillis(busyDayKey, '19:00:00', 'Europe/Rome')).toISOString();
+    mockFreebusyQuery.mockResolvedValue({
+      data: { calendars: { primary: { busy: [{ start: busyStart, end: busyEnd }] } } },
+    });
+
+    const result = await checkMonthAvailability(fakeCalendar, MONTH_KEY, `${MONTH_KEY}-01`, SERVICE, BUSINESS);
+
+    expect(result.has(busyDayKey)).toBe(false);
+    expect(result.has(`${MONTH_KEY}-11`)).toBe(true);
+  });
+
+  it('un giorno di chiusura fissa non compare mai tra i giorni disponibili, anche a calendario libero', async () => {
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+    const closedMondayBusiness: AvailabilityBusinessConfig = {
+      ...BUSINESS,
+      weeklyHours: { ...OPEN_ALL_WEEK, 1: [] },
+    };
+    const mondayKey = `${MONTH_KEY}-${String(firstDayNumberOnWeekday(MONTH_KEY, 1)).padStart(2, '0')}`;
+
+    const result = await checkMonthAvailability(
+      fakeCalendar,
+      MONTH_KEY,
+      `${MONTH_KEY}-01`,
+      SERVICE,
+      closedMondayBusiness
+    );
+
+    expect(result.has(mondayKey)).toBe(false);
+  });
+
+  it('ignora i giorni precedenti a fromDayKey (es. gia passati questo mese)', async () => {
+    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
+
+    const result = await checkMonthAvailability(fakeCalendar, MONTH_KEY, `${MONTH_KEY}-15`, SERVICE, BUSINESS);
+
+    expect(result.has(`${MONTH_KEY}-10`)).toBe(false);
+    expect(result.has(`${MONTH_KEY}-20`)).toBe(true);
+  });
+
+  it('un mese interamente chiuso non interroga nemmeno il calendario e restituisce un insieme vuoto', async () => {
+    const allClosedBusiness: AvailabilityBusinessConfig = {
+      ...BUSINESS,
+      weeklyHours: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] },
+    };
+
+    const result = await checkMonthAvailability(
+      fakeCalendar,
+      MONTH_KEY,
+      `${MONTH_KEY}-01`,
+      SERVICE,
+      allClosedBusiness
+    );
+
+    expect(result.size).toBe(0);
+    expect(mockFreebusyQuery).not.toHaveBeenCalled();
   });
 });

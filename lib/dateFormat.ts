@@ -55,6 +55,19 @@ export function formatDayHeader(dayKey: string, timezone: string): string {
   return dayKey === todayKey ? `Oggi, ${formatted}` : capitalized;
 }
 
+// "Settembre 2026" per l'intestazione del calendario mensile della
+// selezione data: mese e anno generati dinamicamente da una chiave
+// "YYYY-MM", mai un mese fisso. timeZone: 'UTC' apposta — a differenza
+// del resto di questo file, qui non c'e' un istante reale da convertire
+// nel fuso del salone, solo una struttura di calendario pura (mese/anno),
+// la stessa in qualunque fuso.
+export function formatMonthYearLabel(monthKey: string): string {
+  const [year, month] = monthKey.split('-').map(Number);
+  const anchor = new Date(Date.UTC(year, month - 1, 1, 12));
+  const label = anchor.toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 // Vero se l'orario (nel fuso del salone) cade prima delle 14:00 — soglia
 // fissa mattina/pomeriggio per raggruppare gli slot dell'agenda di
 // prenotazione. Nessun calcolo sui minuti: agli scopi di questo
@@ -67,20 +80,6 @@ export function isMorningSlot(iso: string, timezone: string): boolean {
     )
   );
   return hour < 14;
-}
-
-// Abbreviazione del giorno della settimana (es. "lun", "mar") per la
-// striscia di giorni dell'agenda di prenotazione: nessun caso speciale per
-// "oggi" qui (e' la UI che lo decide confrontando dayKey con toDayKey(new
-// Date(), timezone), che le serve comunque per evidenziare lo stato
-// selezionato) — questa funzione fa solo la formattazione del giorno,
-// stesso principio di formatDayLabel. Ancora a mezzogiorno UTC, stessa
-// tecnica di formatDayLabel: evita che formattare in un fuso diverso
-// faccia scivolare la data sul giorno precedente/successivo.
-export function formatShortWeekdayLabel(dayKey: string, timezone: string): string {
-  const [year, month, day] = dayKey.split('-').map(Number);
-  const anchor = new Date(Date.UTC(year, month - 1, day, 12));
-  return anchor.toLocaleDateString('it-IT', { weekday: 'short', timeZone: timezone }).replace(/\.$/, '');
 }
 
 // Elenco di date per una frase inline (es. l'avviso duplicati sulla

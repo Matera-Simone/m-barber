@@ -8,6 +8,7 @@ import {
   buildCalendarClient,
   checkAvailability,
   checkDayAvailability,
+  checkMonthAvailability,
   bookAppointment,
   hasEnoughNotice,
 } from '@/lib/calendar';
@@ -77,6 +78,42 @@ export async function getDayAvailabilityAction(
     Number.POSITIVE_INFINITY
   );
   return { success: true, ...result };
+}
+
+export type MonthAvailabilityResult =
+  | { success: true; availableDayKeys: string[] }
+  | { success: false; error: string };
+
+// Per il calendario visuale: quali giorni del mese hanno ALMENO uno slot
+// libero, cosi' i giorni senza disponibilita' si disattivano subito nella
+// griglia invece che dopo averli gia' selezionati. Una sola chiamata reale
+// a Google Calendar per l'intero mese (vedi checkMonthAvailability), non
+// una per giorno. Il Set interno non attraversa il confine della Server
+// Action (non e' serializzabile), da qui esce sempre come array ordinario.
+export async function getMonthAvailabilityAction(
+  serviceId: string,
+  monthKey: string,
+  fromDayKey: string
+): Promise<MonthAvailabilityResult> {
+  const phone = await requireClientPhone();
+  if (!phone) {
+    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
+  }
+
+  const business = await getBusiness();
+  if (!business) {
+    return { success: false, error: 'Configurazione del salone non disponibile al momento.' };
+  }
+
+  const services = await listServices(business.id);
+  const service = services.find((s) => s.id === serviceId);
+  if (!service) {
+    return { success: false, error: 'Servizio non trovato.' };
+  }
+
+  const calendar = await loadAuthenticatedCalendar(business);
+  const availableDays = await checkMonthAvailability(calendar, monthKey, fromDayKey, service, business);
+  return { success: true, availableDayKeys: Array.from(availableDays) };
 }
 
 export type ConfirmBookingResult =

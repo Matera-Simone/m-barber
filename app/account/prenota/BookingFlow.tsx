@@ -4,8 +4,14 @@ import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
-import { formatDayHeader, formatShortWeekdayLabel, formatTimeOnly, isMorningSlot, toDayKey } from '@/lib/dateFormat';
-import { confirmBookingAction, getDayAvailabilityAction } from './actions';
+import { addMonths, buildMonthGrid, isoWeekdayOf, monthKeyOf } from '@/lib/calendarGrid';
+import { formatDayHeader, formatMonthYearLabel, formatTimeOnly, isMorningSlot } from '@/lib/dateFormat';
+import { confirmBookingAction, getDayAvailabilityAction, getMonthAvailabilityAction } from './actions';
+
+// LUN..DOM, sempre in quest'ordine: intestazione statica della griglia
+// (nessun mese hardcoded qui, solo i nomi dei giorni della settimana,
+// invarianti rispetto al mese mostrato).
+const WEEKDAY_LABELS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 
 interface ServiceOption {
   id: string;
@@ -34,6 +40,18 @@ type SlotsState =
   | { status: 'error'; error: string }
   | { status: 'loaded'; freeSlots: string[] };
 
+// Quali giorni del MESE mostrato hanno almeno uno slot libero — una sola
+// chiamata per l'intero mese (getMonthAvailabilityAction), non una per
+// giorno. 'idle'/'loading'/'error' ricadono sulla sola stima client-side
+// (passato/chiusura fissa, gia' nota senza rete): un giorno diventa
+// "sicuramente senza disponibilita'" solo quando questi dati sono
+// realmente arrivati, mai per supposizione.
+type MonthAvailabilityState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'loaded'; availableDayKeys: Set<string> };
+
 // Indicatore di avanzamento minimal ("① Servizio → ② Giorno e ora →
 // ③ Conferma"): puramente presentazionale, riusa lo stesso `Step' del
 // resto del componente — nessuno stato nuovo, nessuna logica duplicata.
@@ -42,47 +60,6 @@ const STEP_INDICATOR = [
   { key: 'day' as const, label: 'Giorno e ora' },
   { key: 'confirm' as const, label: 'Conferma' },
 ];
-
-function isoWeekdayOf(dayKey: string): number {
-  const [year, month, day] = dayKey.split('-').map(Number);
-  const jsWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  return jsWeekday === 0 ? 7 : jsWeekday;
-}
-
-function addDaysToKey(dayKey: string, delta: number): string {
-  const [year, month, day] = dayKey.split('-').map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCDate(date.getUTCDate() + delta);
-  return date.toISOString().slice(0, 10);
-}
-
-// Salta i giorni di chiusura fissa del salone durante la navigazione,
-// cosi' non si arriva mai a mostrare l'agenda di un giorno chiuso
-// (limite di 14 iterazioni: solo una rete di sicurezza contro una
-// configurazione assurda con tutti e 7 i giorni chiusi, che non dovrebbe
-// accadere ma non e' impedita dallo schema).
-function nextOpenDayKey(fromKey: string, direction: 1 | -1, closedWeekdays: number[]): string {
-  let candidate = addDaysToKey(fromKey, direction);
-  for (let i = 0; i < 14 && closedWeekdays.includes(isoWeekdayOf(candidate)); i += 1) {
-    candidate = addDaysToKey(candidate, direction);
-  }
-  return candidate;
-}
-
-// Striscia di giorni per la selezione rapida (step 2): parte SEMPRE dal
-// giorno correntemente scelto (anche se e' un giorno chiuso — stesso
-// comportamento di sempre, mai forzato a saltare avanti da solo) e
-// incatena nextOpenDayKey per i successivi, cosi' ogni altra voce della
-// striscia e' garantito un giorno realmente prenotabile.
-function buildDayChips(fromKey: string, closedWeekdays: number[], count: number): string[] {
-  const chips = [fromKey];
-  let cursor = fromKey;
-  while (chips.length < count) {
-    cursor = nextOpenDayKey(cursor, 1, closedWeekdays);
-    chips.push(cursor);
-  }
-  return chips;
-}
 
 // Raggruppa gli slot liberi in Mattina/Pomeriggio (soglia 14:00, nel fuso
 // del salone) solo per la presentazione: gli orari restano esattamente
@@ -141,19 +118,43 @@ export default function BookingFlow({
   const [step, setStep] = useState<Step>(initialServiceId ? 'day' : 'service');
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(initialServiceId);
   const [dayKey, setDayKey] = useState(initialDayKey);
+  // Mese mostrato dal calendario: separato da dayKey apposta — sfogliare i
+  // mesi con le frecce non deve cambiare il giorno gia' selezionato (ne'
+  // gli orari mostrati sotto), solo la griglia visibile, esattamente come
+  // un qualunque selettore di data. Cambia insieme a dayKey solo quando
+  // l'utente tocca davvero un giorno, e si resetta con lui rientrando da
+  // "service" (vedi goToDayScreen).
+  const [viewedMonthKey, setViewedMonthKey] = useState(monthKeyOf(initialDayKey));
   const [slotsState, setSlotsState] = useState<SlotsState>({ status: 'loading' });
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [successInfo, setSuccessInfo] = useState<{ service: string; dateTime: string } | null>(null);
+  // Giorni scoperti senza slot liberi (chiave "servizioId:dayKey", mai solo
+  // dayKey: la disponibilita' dipende dal servizio) — popolato dal
+  // risultato della STESSA chiamata che gia' avviene selezionando un
+  // giorno, nessuna richiesta in piu' solo per colorare il calendario.
+  // Un giorno qui dentro diventa non ripetibile nella griglia, come i
+  // giorni chiusi/passati, cosi' non si ritocca due volte un vicolo cieco
+  // gia' scoperto.
+  const [emptyDayKeys, setEmptyDayKeys] = useState<Set<string>>(new Set());
+  const [monthAvailability, setMonthAvailability] = useState<MonthAvailabilityState>({ status: 'idle' });
 
   const selectedService = useMemo(
     () => services.find((s) => s.id === selectedServiceId) ?? null,
     [services, selectedServiceId]
   );
 
-  const todayKey = toDayKey(new Date(), timezone);
-  const dayChips = useMemo(() => buildDayChips(dayKey, closedWeekdays, 10), [dayKey, closedWeekdays]);
+  const monthGrid = useMemo(() => buildMonthGrid(viewedMonthKey), [viewedMonthKey]);
+  // Non si puo' sfogliare indietro oltre il mese corrente: prima di oggi
+  // non esistono giorni prenotabili. Nessun limite in avanti — non ce n'e'
+  // uno configurato lato salone, e non ne introduciamo uno arbitrario.
+  // initialDayKey e' "oggi" (lo calcola gia' cosi' il chiamante, vedi
+  // page.tsx): riusato qui invece di richiamare di nuovo new Date(), cosi'
+  // c'e' una sola fonte di verita' per "che giorno e' oggi" in tutto il
+  // componente — mai due calcoli che potrebbero disallinearsi (es. a
+  // cavallo di mezzanotte durante una sessione lunga).
+  const isAtEarliestMonth = viewedMonthKey <= monthKeyOf(initialDayKey);
 
   useEffect(() => {
     if (step !== 'day' || !selectedServiceId) return;
@@ -167,6 +168,9 @@ export default function BookingFlow({
         return;
       }
       setSlotsState({ status: 'loaded', freeSlots: result.freeSlots });
+      if (result.freeSlots.length === 0) {
+        setEmptyDayKeys((prev) => new Set(prev).add(`${selectedServiceId}:${dayKey}`));
+      }
     });
 
     return () => {
@@ -174,8 +178,34 @@ export default function BookingFlow({
     };
   }, [step, selectedServiceId, dayKey]);
 
+  // Una sola chiamata per l'intero mese mostrato (getMonthAvailabilityAction),
+  // non una per giorno: disattiva subito nella griglia i giorni senza
+  // alcuno slot libero, invece di scoprirlo solo dopo averli selezionati
+  // (vedi emptyDayKeys sopra, che resta come rete di sicurezza per il
+  // breve intervallo di caricamento o un raro disallineamento dell'ultimo
+  // minuto). Riparte a ogni cambio di mese o servizio.
+  useEffect(() => {
+    if (step !== 'day' || !selectedServiceId) return;
+    let cancelled = false;
+    setMonthAvailability({ status: 'loading' });
+
+    getMonthAvailabilityAction(selectedServiceId, viewedMonthKey, initialDayKey).then((result) => {
+      if (cancelled) return;
+      if (!result.success) {
+        setMonthAvailability({ status: 'error' });
+        return;
+      }
+      setMonthAvailability({ status: 'loaded', availableDayKeys: new Set(result.availableDayKeys) });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, selectedServiceId, viewedMonthKey, initialDayKey]);
+
   function goToDayScreen() {
     setDayKey(initialDayKey);
+    setViewedMonthKey(monthKeyOf(initialDayKey));
     setStep('day');
   }
 
@@ -311,49 +341,97 @@ export default function BookingFlow({
 
       {step === 'day' && selectedService && (
         <section className="flex flex-1 flex-col">
-          <div className="-mx-5 flex items-center gap-1 px-5">
+          <div className="flex items-center justify-between">
             <button
               type="button"
-              disabled={dayKey === initialDayKey}
-              onClick={() => setDayKey((k) => nextOpenDayKey(k, -1, closedWeekdays))}
+              disabled={isAtEarliestMonth}
+              onClick={() => setViewedMonthKey((m) => addMonths(m, -1))}
               className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-hairline text-ink transition-colors hover:border-rust/40 disabled:opacity-30"
-              aria-label="Giorno precedente"
+              aria-label="Mese precedente"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-
-            <div className="flex flex-1 gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {dayChips.map((key) => {
-                const isSelected = key === dayKey;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => setDayKey(key)}
-                    className={`flex flex-shrink-0 flex-col items-center gap-0.5 rounded-xl border px-3.5 py-2 transition-colors active:scale-95 ${
-                      isSelected
-                        ? 'border-rust bg-rust/15 text-ink'
-                        : 'border-hairline bg-surface text-ink/70 hover:border-rust/40'
-                    }`}
-                  >
-                    <span className="text-[10px] font-medium uppercase tracking-wide text-ink/50">
-                      {key === todayKey ? 'Oggi' : formatShortWeekdayLabel(key, timezone)}
-                    </span>
-                    <span className="font-mono text-base text-ink">{Number(key.slice(-2))}</span>
-                  </button>
-                );
-              })}
-            </div>
-
+            <p className="font-heading text-base uppercase tracking-wide text-ink">
+              {formatMonthYearLabel(viewedMonthKey)}
+            </p>
             <button
               type="button"
-              onClick={() => setDayKey((k) => nextOpenDayKey(k, 1, closedWeekdays))}
+              onClick={() => setViewedMonthKey((m) => addMonths(m, 1))}
               className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-hairline text-ink transition-colors hover:border-rust/40"
-              aria-label="Giorno successivo"
+              aria-label="Mese successivo"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-7 gap-y-1 text-center text-[10px] font-medium uppercase tracking-wide text-ink/40">
+            {WEEKDAY_LABELS.map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </div>
+
+          <div className="mt-1 grid grid-cols-7 gap-y-1">
+            {monthGrid.flat().map((cellKey, index) => {
+              if (!cellKey) return <span key={`blank-${index}`} aria-hidden="true" />;
+
+              const isPast = cellKey < initialDayKey;
+              const isClosed = closedWeekdays.includes(isoWeekdayOf(cellKey));
+              // Scoperto vuoto da un tentativo reale di selezione (vedi
+              // l'effetto sopra): resta valido anche a mese-disponibilita'
+              // gia' caricato, per un raro caso appena preso nel mezzo
+              // (uno slot occupato da qualcun altro tra il controllo del
+              // mese e il tap effettivo).
+              const isKnownEmptyFromTap = Boolean(selectedServiceId) && emptyDayKeys.has(`${selectedServiceId}:${cellKey}`);
+              const isKnownEmpty =
+                (monthAvailability.status === 'loaded' && !monthAvailability.availableDayKeys.has(cellKey)) ||
+                isKnownEmptyFromTap;
+              // Bug reale corretto: durante il breve caricamento (idle o
+              // loading) la griglia mostrava tutti i giorni non passati/non
+              // chiusi come cliccabili, per poi disattivarne molti di
+              // scatto un istante dopo appena arrivava la disponibilita'
+              // vera — un lampeggio confuso. Finche' non sappiamo per
+              // certo, nessun giorno e' cliccabile: mai uno stato
+              // provvisorio "sembra disponibile". Solo se la richiesta
+              // fallisce (errore di rete) si ricade sulla sola stima
+              // client-side, cosi' il calendario resta comunque usabile
+              // invece di restare bloccato per sempre.
+              const isDisabled =
+                monthAvailability.status === 'loaded'
+                  ? isKnownEmpty
+                  : monthAvailability.status === 'error'
+                    ? isPast || isClosed || isKnownEmptyFromTap
+                    : true;
+              const isSelected = cellKey === dayKey;
+              const isToday = cellKey === initialDayKey;
+
+              return (
+                <button
+                  key={cellKey}
+                  type="button"
+                  disabled={isDisabled}
+                  aria-pressed={isSelected}
+                  aria-label={`${formatDayHeader(cellKey, timezone)}${isKnownEmpty ? ' — nessun orario libero' : ''}`}
+                  onClick={() => setDayKey(cellKey)}
+                  className={`relative mx-auto flex h-11 w-11 items-center justify-center rounded-full font-mono text-sm transition-transform active:scale-90 ${
+                    isSelected && isKnownEmpty
+                      ? 'border-2 border-rust/50 font-semibold text-rust/70'
+                      : isSelected
+                        ? 'bg-rust font-semibold text-white'
+                        : isDisabled
+                          ? 'cursor-not-allowed text-ink/25'
+                          : 'text-ink hover:bg-hairline/40'
+                  }`}
+                >
+                  {Number(cellKey.slice(-2))}
+                  {isToday && !isSelected && (
+                    <span
+                      className="absolute bottom-1.5 h-1 w-1 rounded-full bg-rust"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <p className="mt-6 text-xs font-medium uppercase tracking-wide text-ink/50">
@@ -367,7 +445,7 @@ export default function BookingFlow({
             {slotsState.status === 'error' && <p className="text-sm text-brick">{slotsState.error}</p>}
             {slotsState.status === 'loaded' && slotsState.freeSlots.length === 0 && (
               <p className="text-sm text-ink/60">
-                Nessun orario libero questo giorno: prova un altro giorno con le frecce o la striscia qui sopra.
+                Nessun orario libero questo giorno: prova un altro giorno dal calendario qui sopra.
               </p>
             )}
             {slotsState.status === 'loaded' && slotsState.freeSlots.length > 0 && (

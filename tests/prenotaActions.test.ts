@@ -28,6 +28,7 @@ jest.mock('@/lib/googleAuth', () => ({
 
 const mockCheckAvailability = jest.fn();
 const mockCheckDayAvailability = jest.fn();
+const mockCheckMonthAvailability = jest.fn();
 const mockBookAppointment = jest.fn();
 jest.mock('@/lib/calendar', () => {
   const { hasEnoughNotice, addMinutesIso } = jest.requireActual('@/lib/calendar');
@@ -35,6 +36,7 @@ jest.mock('@/lib/calendar', () => {
     buildCalendarClient: jest.fn(() => 'fake-calendar-client'),
     checkAvailability: (...args: unknown[]) => mockCheckAvailability(...args),
     checkDayAvailability: (...args: unknown[]) => mockCheckDayAvailability(...args),
+    checkMonthAvailability: (...args: unknown[]) => mockCheckMonthAvailability(...args),
     bookAppointment: (...args: unknown[]) => mockBookAppointment(...args),
     hasEnoughNotice,
     addMinutesIso,
@@ -63,7 +65,11 @@ jest.mock('@/lib/whatsapp', () => ({
   notifyOwner: (...args: unknown[]) => mockNotifyOwner(...args),
 }));
 
-import { confirmBookingAction, getDayAvailabilityAction } from '@/app/account/prenota/actions';
+import {
+  confirmBookingAction,
+  getDayAvailabilityAction,
+  getMonthAvailabilityAction,
+} from '@/app/account/prenota/actions';
 
 const BUSINESS = {
   id: 'biz-1',
@@ -151,6 +157,62 @@ describe('getDayAvailabilityAction', () => {
     mockCheckDayAvailability.mockResolvedValue({ hasAvailability: false, freeSlots: [] });
 
     await getDayAvailabilityAction('svc-1', '2026-08-13');
+
+    expect(mockUpdateGoogleTokenCache).toHaveBeenCalledWith('biz-1', 'nuovo-token', '2026-08-13T00:00:00.000Z');
+  });
+});
+
+describe('getMonthAvailabilityAction', () => {
+  it('rifiuta senza una sessione cliente valida, senza toccare il calendario', async () => {
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await getMonthAvailabilityAction('svc-1', '2026-08', '2026-08-13');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGetBusiness).not.toHaveBeenCalled();
+  });
+
+  it('risponde onestamente se il salone non e raggiungibile', async () => {
+    mockGetBusiness.mockResolvedValue(null);
+
+    const result = await getMonthAvailabilityAction('svc-1', '2026-08', '2026-08-13');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+
+  it('rifiuta un servizio non trovato senza chiamare il calendario', async () => {
+    const result = await getMonthAvailabilityAction('svc-inesistente', '2026-08', '2026-08-13');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGetAuthenticatedGoogleClient).not.toHaveBeenCalled();
+  });
+
+  it('chiama checkMonthAvailability con il client autenticato, il mese e il servizio risolto, e converte il Set in array', async () => {
+    mockCheckMonthAvailability.mockResolvedValue(new Set(['2026-08-14', '2026-08-15']));
+
+    const result = await getMonthAvailabilityAction('svc-1', '2026-08', '2026-08-13');
+
+    expect(mockCheckMonthAvailability).toHaveBeenCalledWith(
+      'fake-calendar-client',
+      '2026-08',
+      '2026-08-13',
+      SERVICE,
+      BUSINESS
+    );
+    expect(result).toEqual({
+      success: true,
+      availableDayKeys: ['2026-08-14', '2026-08-15'],
+    });
+  });
+
+  it('persiste in businesses il token OAuth quando avviene un vero refresh', async () => {
+    mockGetAuthenticatedGoogleClient.mockResolvedValue({
+      client: 'fake-oauth-client',
+      refreshedToken: { accessToken: 'nuovo-token', expiresAt: '2026-08-13T00:00:00.000Z' },
+    });
+    mockCheckMonthAvailability.mockResolvedValue(new Set());
+
+    await getMonthAvailabilityAction('svc-1', '2026-08', '2026-08-13');
 
     expect(mockUpdateGoogleTokenCache).toHaveBeenCalledWith('biz-1', 'nuovo-token', '2026-08-13T00:00:00.000Z');
   });

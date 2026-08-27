@@ -125,6 +125,48 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     expect(screen.queryByText('12:00')).not.toBeInTheDocument();
   });
 
+  it('raggruppa gli orari in Mattina/Pomeriggio (soglia 14:00 nel fuso del salone)', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: true,
+      // 09:00 e 15:00 locali (Europe/Rome, CEST +2): un orario per gruppo.
+      freeSlots: ['2026-08-13T07:00:00.000Z', '2026-08-13T13:00:00.000Z'],
+    });
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+
+    await screen.findByText('09:00');
+    expect(screen.getByText('Mattina')).toBeInTheDocument();
+    expect(screen.getByText('Pomeriggio')).toBeInTheDocument();
+    expect(screen.getByText('15:00')).toBeInTheDocument();
+  });
+
+  it('omette l-intestazione "Pomeriggio" se non ci sono slot dopo le 14:00', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: true,
+      freeSlots: ['2026-08-13T07:00:00.000Z'], // 09:00 locale
+    });
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+
+    await screen.findByText('Mattina');
+    expect(screen.queryByText('Pomeriggio')).not.toBeInTheDocument();
+  });
+
+  it('omette l-intestazione "Mattina" se non ci sono slot prima delle 14:00', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: true,
+      freeSlots: ['2026-08-13T13:00:00.000Z'], // 15:00 locale
+    });
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+
+    await screen.findByText('Pomeriggio');
+    expect(screen.queryByText('Mattina')).not.toBeInTheDocument();
+  });
+
   it('mostra un messaggio onesto quando il giorno non ha nessuno slot libero', async () => {
     mockGetDayAvailabilityAction.mockResolvedValue({
       success: true,

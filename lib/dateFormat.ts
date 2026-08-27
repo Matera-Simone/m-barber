@@ -55,6 +55,20 @@ export function formatDayHeader(dayKey: string, timezone: string): string {
   return dayKey === todayKey ? `Oggi, ${formatted}` : capitalized;
 }
 
+// Vero se l'orario (nel fuso del salone) cade prima delle 14:00 — soglia
+// fissa mattina/pomeriggio per raggruppare gli slot dell'agenda di
+// prenotazione. Nessun calcolo sui minuti: agli scopi di questo
+// raggruppamento basta l'ora, "14:00" e "14:30" cadono entrambi nello
+// stesso gruppo (pomeriggio).
+export function isMorningSlot(iso: string, timezone: string): boolean {
+  const hour = Number(
+    new Intl.DateTimeFormat('it-IT', { timeZone: timezone, hour: '2-digit', hourCycle: 'h23' }).format(
+      new Date(iso)
+    )
+  );
+  return hour < 14;
+}
+
 // Abbreviazione del giorno della settimana (es. "lun", "mar") per la
 // striscia di giorni dell'agenda di prenotazione: nessun caso speciale per
 // "oggi" qui (e' la UI che lo decide confrontando dayKey con toDayKey(new

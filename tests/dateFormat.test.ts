@@ -6,6 +6,7 @@ import {
   formatRelativeDayLabel,
   formatRelativeTime,
   formatShortWeekdayLabel,
+  isMorningSlot,
   toDayKey,
   zonedTimeToUtcMillis,
 } from '@/lib/dateFormat';
@@ -164,6 +165,30 @@ describe('formatRelativeDayLabel', () => {
     const pastKey = past.toISOString().slice(0, 10);
 
     expect(formatRelativeDayLabel(pastKey, TIMEZONE)).toBeNull();
+  });
+});
+
+describe('isMorningSlot', () => {
+  it('e vero per un orario prima delle 14:00', () => {
+    expect(isMorningSlot('2026-08-13T07:00:00.000Z', TIMEZONE)).toBe(true); // 09:00 CEST
+  });
+
+  it('e vero per l-ultimo slot di mattina (13:30)', () => {
+    expect(isMorningSlot('2026-08-13T11:30:00.000Z', TIMEZONE)).toBe(true); // 13:30 CEST
+  });
+
+  it('e falso esattamente alle 14:00 (rientra nel pomeriggio)', () => {
+    expect(isMorningSlot('2026-08-13T12:00:00.000Z', TIMEZONE)).toBe(false); // 14:00 CEST
+  });
+
+  it('e falso per un orario di sera', () => {
+    expect(isMorningSlot('2026-08-13T17:30:00.000Z', TIMEZONE)).toBe(false); // 19:30 CEST
+  });
+
+  it('applica il fuso indicato, non quello del server', () => {
+    // 2026-08-13T12:00:00Z e' le 14:00 a Roma (CEST) ma le 05:00 a Los
+    // Angeles (PDT): stesso istante, gruppo diverso secondo il fuso.
+    expect(isMorningSlot('2026-08-13T12:00:00.000Z', 'America/Los_Angeles')).toBe(true);
   });
 });
 

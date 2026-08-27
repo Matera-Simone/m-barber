@@ -4,7 +4,7 @@ import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
-import { formatDayHeader, formatShortWeekdayLabel, formatTimeOnly, toDayKey } from '@/lib/dateFormat';
+import { formatDayHeader, formatShortWeekdayLabel, formatTimeOnly, isMorningSlot, toDayKey } from '@/lib/dateFormat';
 import { confirmBookingAction, getDayAvailabilityAction } from './actions';
 
 interface ServiceOption {
@@ -82,6 +82,22 @@ function buildDayChips(fromKey: string, closedWeekdays: number[], count: number)
     chips.push(cursor);
   }
   return chips;
+}
+
+// Raggruppa gli slot liberi in Mattina/Pomeriggio (soglia 14:00, nel fuso
+// del salone) solo per la presentazione: gli orari restano esattamente
+// quelli restituiti dal sistema, nessun filtro o invenzione — un gruppo
+// vuoto viene omesso del tutto (mai un'intestazione senza slot sotto).
+function groupSlotsByPeriod(
+  freeSlots: string[],
+  timezone: string
+): { label: string; slots: string[] }[] {
+  const morning = freeSlots.filter((iso) => isMorningSlot(iso, timezone));
+  const afternoon = freeSlots.filter((iso) => !isMorningSlot(iso, timezone));
+  return [
+    { label: 'Mattina', slots: morning },
+    { label: 'Pomeriggio', slots: afternoon },
+  ].filter((group) => group.slots.length > 0);
 }
 
 const primaryButtonClassName =
@@ -355,16 +371,25 @@ export default function BookingFlow({
               </p>
             )}
             {slotsState.status === 'loaded' && slotsState.freeSlots.length > 0 && (
-              <div className="grid grid-cols-3 gap-3">
-                {slotsState.freeSlots.map((iso) => (
-                  <button
-                    key={iso}
-                    type="button"
-                    onClick={() => selectSlot(iso)}
-                    className="rounded-xl border border-hairline bg-surface py-3 text-center font-mono text-ink transition-all active:scale-95 hover:border-rust hover:bg-rust/10"
-                  >
-                    {formatTimeOnly(iso, timezone)}
-                  </button>
+              <div className="space-y-6">
+                {groupSlotsByPeriod(slotsState.freeSlots, timezone).map((group) => (
+                  <div key={group.label}>
+                    <p className="mb-3 text-xs font-medium uppercase tracking-wide text-ink/50">
+                      {group.label}
+                    </p>
+                    <div className="grid grid-cols-3 gap-3">
+                      {group.slots.map((iso) => (
+                        <button
+                          key={iso}
+                          type="button"
+                          onClick={() => selectSlot(iso)}
+                          className="rounded-xl border border-hairline bg-surface py-3 text-center font-mono text-ink transition-all active:scale-95 hover:border-rust hover:bg-rust/10"
+                        >
+                          {formatTimeOnly(iso, timezone)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             )}

@@ -86,6 +86,38 @@ export async function findActiveAppointments(phoneNumber: string): Promise<Appoi
   }));
 }
 
+// Per la dashboard cliente (sezioni "Ultimo appuntamento" e "Prenota di
+// nuovo"): a differenza di findActiveAppointments, guarda solo il passato,
+// piu' recente prima. limit tiene la query leggera — la dashboard non ha
+// bisogno di tutto lo storico, solo degli ultimi per dedurre servizi
+// usati di frequente.
+export async function findPastAppointments(
+  phoneNumber: string,
+  limit: number
+): Promise<AppointmentRecord[]> {
+  const { data, error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .select('id, service_name, duration_minutes, calendar_event_id, start_time')
+    .eq('phone_number', phoneNumber)
+    .eq('status', 'confirmed')
+    .lte('start_time', new Date().toISOString())
+    .order('start_time', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error('Errore nel cercare gli appuntamenti passati su Supabase:', error);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    serviceName: row.service_name,
+    durationMinutes: row.duration_minutes,
+    calendarEventId: row.calendar_event_id,
+    startTime: row.start_time,
+  }));
+}
+
 // Regola del salone (non del motore): un cliente non puo' avere piu' di un
 // appuntamento attivo nello stesso giorno di calendario. Riusa
 // findActiveAppointments (stessa query gia' testata) invece di scrivere

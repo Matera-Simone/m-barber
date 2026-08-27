@@ -7,10 +7,15 @@ jest.mock('@/lib/supabase', () => {
   const mockOrder = jest.fn();
   const mockLimit = jest.fn();
   const mockGt = jest.fn(() => ({ order: mockOrder }));
+  // findPastAppointments incatena .lte() poi .order().limit(): percorso
+  // dedicato (mockOrderPast/mockLimit), non condiviso con mockOrder (che
+  // altrove e' un resolver terminale, non seguito da .limit()).
+  const mockOrderPast = jest.fn(() => ({ limit: mockLimit }));
+  const mockLte = jest.fn(() => ({ order: mockOrderPast }));
   // findActiveAppointments incatena .gt() prima di .order(); listConfirmedAppointments
   // chiama .order() direttamente dopo il secondo .eq() — stesso mockOrder, due percorsi
   // diversi a valle.
-  const mockEqStatus = jest.fn(() => ({ gt: mockGt, order: mockOrder }));
+  const mockEqStatus = jest.fn(() => ({ gt: mockGt, order: mockOrder, lte: mockLte }));
   // mockOrderToday e' un mock DEDICATO (non il mockOrder condiviso sopra):
   // listTodayAppointments lo chiama come ultimo passo dopo .gte().lt(), e
   // deve risolvere direttamente la Promise, un contratto diverso da
@@ -46,6 +51,8 @@ jest.mock('@/lib/supabase', () => {
       mockOrder,
       mockLimit,
       mockGt,
+      mockLte,
+      mockOrderPast,
       mockEqStatus,
       mockEqPhone,
       mockSelect,
@@ -63,6 +70,7 @@ jest.mock('@/lib/supabase', () => {
 import {
   cancelAppointmentRecord,
   deleteAppointmentsForPhone,
+  findPastAppointments,
   findUniqueActiveAppointment,
   groupUpcomingAppointmentsByDay,
   hasActiveAppointmentOnDay,
@@ -80,6 +88,8 @@ const {
   mockOrder,
   mockLimit,
   mockGt,
+  mockLte,
+  mockOrderPast,
   mockEqStatus,
   mockEqPhone,
   mockUpdateEq,
@@ -455,6 +465,53 @@ describe('findUniqueActiveAppointment', () => {
         startTime: '2026-08-02T09:00:00+02:00',
       },
     });
+  });
+});
+
+describe('findPastAppointments', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('restituisce gli appuntamenti passati mappati, piu recenti prima, con il limite richiesto', async () => {
+    mockLimit.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-vecchio',
+          service_name: 'Taglio',
+          duration_minutes: 30,
+          calendar_event_id: 'evt-1',
+          start_time: '2026-01-15T10:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findPastAppointments('391234567890', 5);
+
+    expect(mockFrom).toHaveBeenCalledWith('appointments');
+    expect(mockEqPhone).toHaveBeenCalledWith('phone_number', '391234567890');
+    expect(mockEqStatus).toHaveBeenCalledWith('status', 'confirmed');
+    expect(mockLte).toHaveBeenCalledWith('start_time', expect.any(String));
+    expect(mockOrderPast).toHaveBeenCalledWith('start_time', { ascending: false });
+    expect(mockLimit).toHaveBeenCalledWith(5);
+    expect(result).toEqual([
+      {
+        id: 'appt-vecchio',
+        serviceName: 'Taglio',
+        durationMinutes: 30,
+        calendarEventId: 'evt-1',
+        startTime: '2026-01-15T10:00:00+02:00',
+      },
+    ]);
+  });
+
+  it('restituisce un array vuoto (non esplode) se la query fallisce', async () => {
+    mockLimit.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await findPastAppointments('391234567890', 5);
+
+    expect(result).toEqual([]);
   });
 });
 

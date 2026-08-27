@@ -3,15 +3,10 @@
  */
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 
 const mockUsePathname = jest.fn();
 jest.mock('next/navigation', () => ({
   usePathname: () => mockUsePathname(),
-}));
-
-jest.mock('@/app/account/actions', () => ({
-  logoutClientAction: jest.fn(),
 }));
 
 import AccountShell from '@/app/components/AccountShell';
@@ -31,19 +26,15 @@ describe('AccountShell', () => {
     expect(screen.getByText('Contenuto della pagina')).toBeInTheDocument();
   });
 
-  it('il tocco sull-hamburger apre la sidebar', async () => {
-    const user = userEvent.setup();
-    const { container } = render(
+  it('mostra la bottom nav con le tre voci principali (nessun drawer/hamburger: rimossi, ridondanti con la nav in basso)', () => {
+    render(
       <AccountShell>
         <p>Contenuto</p>
       </AccountShell>
     );
 
-    const drawer = () => container.querySelector('aside');
-    expect(drawer()).toHaveAttribute('aria-hidden', 'true');
-
-    await user.click(screen.getByLabelText('Apri il menu'));
-
-    expect(drawer()).toHaveAttribute('aria-hidden', 'false');
+    expect(screen.getByRole('navigation')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Apri il menu')).not.toBeInTheDocument();
   });
 });

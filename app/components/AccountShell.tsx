@@ -1,34 +1,22 @@
-'use client';
-
-import { Menu } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import AccountSidebar from './AccountSidebar';
+import type { ReactNode } from 'react';
+import AccountBottomNav from './AccountBottomNav';
 
 /**
- * Guscio condiviso tra la dashboard (/account) e il flow di prenotazione
- * (/account/prenota): barra in alto con l'apertura del drawer e il drawer
- * stesso — un solo posto dove vive questo stato, cosi' resta coerente
- * ovunque venga montato.
+ * Guscio condiviso tra la dashboard (/account), il flow di prenotazione
+ * (/account/prenota) e il profilo (/account/profilo): solo la bottom nav
+ * fissa — un solo posto dove vive, cosi' resta coerente ovunque venga
+ * montata. Il drawer che c'era qui prima (hamburger in alto + sidebar) e'
+ * stato rimosso: con Home, Prenota e Profilo gia' tutti raggiungibili
+ * dalla bottom nav, era una seconda navigazione ridondante. "Esci" (che
+ * viveva solo nel drawer) si trova ora nella pagina Profilo. Nessuno
+ * stato client-side rimasto qui: puo' restare un Server Component, e'
+ * AccountBottomNav (che usa usePathname) ad essere client, non questo.
  */
 export default function AccountShell({ children }: { children: ReactNode }) {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-
   return (
     <div className="flex min-h-screen flex-col">
-      <div className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center border-b border-hairline bg-paper px-4">
-        <button
-          type="button"
-          onClick={() => setIsSidebarOpen(true)}
-          aria-label="Apri il menu"
-          className="flex h-11 w-11 items-center justify-center rounded-lg text-ink transition-colors hover:bg-hairline/40"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-      </div>
-
       <div className="flex-1">{children}</div>
-
-      <AccountSidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
+      <AccountBottomNav />
     </div>
   );
 }

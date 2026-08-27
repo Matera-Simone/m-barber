@@ -69,7 +69,7 @@ describe('PrenotaPage', () => {
     mockCookieGet.mockReturnValue(undefined);
     mockVerifyClientSessionToken.mockResolvedValue(null);
 
-    await expect(PrenotaPage()).rejects.toThrow('NEXT_REDIRECT:/account/login');
+    await expect(PrenotaPage({ searchParams: {} })).rejects.toThrow('NEXT_REDIRECT:/account/login');
 
     expect(mockGetBusiness).not.toHaveBeenCalled();
   });
@@ -79,7 +79,7 @@ describe('PrenotaPage', () => {
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetBusiness.mockResolvedValue(null);
 
-    render(await PrenotaPage());
+    render(await PrenotaPage({ searchParams: {} }));
 
     expect(screen.getByText(/non riesco a caricare la configurazione/i)).toBeInTheDocument();
     expect(mockListServices).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ describe('PrenotaPage', () => {
     ]);
     mockGetClientName.mockResolvedValue('Mario Rossi');
 
-    render(await PrenotaPage());
+    render(await PrenotaPage({ searchParams: {} }));
 
     const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
     expect(payload).toEqual({
@@ -111,6 +111,37 @@ describe('PrenotaPage', () => {
       closedWeekdays: [1, 7],
       initialDayKey: expect.any(String),
       clientName: 'Mario Rossi',
+      initialServiceId: null,
     });
+  });
+
+  it('preseleziona il servizio se ?servizio corrisponde a un id reale ("Prenota di nuovo" dalla home)', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue({ id: 'biz-1', timezone: 'Europe/Rome', weeklyHours: {} });
+    mockListServices.mockResolvedValue([
+      { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
+    ]);
+    mockGetClientName.mockResolvedValue(null);
+
+    render(await PrenotaPage({ searchParams: { servizio: 'svc-1' } }));
+
+    const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
+    expect(payload.initialServiceId).toBe('svc-1');
+  });
+
+  it('ignora un ?servizio che non corrisponde a nessun servizio reale, senza rompere il flusso normale', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue({ id: 'biz-1', timezone: 'Europe/Rome', weeklyHours: {} });
+    mockListServices.mockResolvedValue([
+      { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
+    ]);
+    mockGetClientName.mockResolvedValue(null);
+
+    render(await PrenotaPage({ searchParams: { servizio: 'servizio-rimosso' } }));
+
+    const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
+    expect(payload.initialServiceId).toBeNull();
   });
 });

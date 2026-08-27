@@ -20,6 +20,11 @@ jest.mock('@/lib/clients', () => ({
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
 }));
 
+const mockLogoutClientAction = jest.fn();
+jest.mock('@/app/account/actions', () => ({
+  logoutClientAction: (...args: unknown[]) => mockLogoutClientAction(...args),
+}));
+
 const mockRedirect = jest.fn();
 mockRedirect.mockImplementation((path: string) => {
   throw new Error(`NEXT_REDIRECT:${path}`);
@@ -77,5 +82,17 @@ describe('ProfiloPage', () => {
     render(await ProfiloPage());
 
     expect(screen.getByText('Non impostato')).toBeInTheDocument();
+  });
+
+  it('mostra "Esci", un bottone di submit dentro un form separato (Server Action di logout) — spostato qui dal drawer rimosso', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetClientName.mockResolvedValue('Simone Matera');
+
+    render(await ProfiloPage());
+
+    const exitButton = screen.getByRole('button', { name: 'Esci' });
+    expect(exitButton).toHaveAttribute('type', 'submit');
+    expect(exitButton.closest('form')).not.toBeNull();
   });
 });

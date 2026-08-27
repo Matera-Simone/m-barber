@@ -1,5 +1,7 @@
+import { LogOut } from 'lucide-react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { logoutClientAction } from '@/app/account/actions';
 import AccountShell from '@/app/components/AccountShell';
 import DeleteAccountButton from '@/app/components/DeleteAccountButton';
 import { getClientName } from '@/lib/clients';
@@ -33,6 +35,18 @@ export default async function ProfiloPage() {
             <p className="text-xs font-medium uppercase tracking-wide text-ink/50">Telefono</p>
             <p className="mt-0.5 text-sm text-ink">+{session.phone}</p>
           </div>
+        </section>
+
+        <section className="mt-8">
+          <form action={logoutClientAction}>
+            <button
+              type="submit"
+              className="flex w-full items-center gap-2.5 rounded-lg border border-hairline px-4 py-3 text-sm font-medium text-ink/80 transition-colors hover:bg-hairline/40"
+            >
+              <LogOut className="h-4 w-4 flex-shrink-0" />
+              Esci
+            </button>
+          </form>
         </section>
 
         <section className="mt-8 border-t border-hairline pt-6">

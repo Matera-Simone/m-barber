@@ -19,6 +19,12 @@ interface BookingFlowProps {
   closedWeekdays: number[];
   initialDayKey: string;
   clientName: string | null;
+  // Servizio da preselezionare (es. da "Prenota di nuovo" sulla home),
+  // gia' validato dal chiamante come un id realmente presente in
+  // `services` — null salta direttamente la selezione, aprendo lo schermo
+  // "day" invece di "service". Stesso BookingFlow, stessa logica di
+  // prenotazione: cambia solo lo stato iniziale.
+  initialServiceId?: string | null;
 }
 
 type Step = 'service' | 'day' | 'confirm' | 'success';
@@ -67,9 +73,10 @@ export default function BookingFlow({
   closedWeekdays,
   initialDayKey,
   clientName,
+  initialServiceId = null,
 }: BookingFlowProps) {
-  const [step, setStep] = useState<Step>('service');
-  const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>(initialServiceId ? 'day' : 'service');
+  const [selectedServiceId, setSelectedServiceId] = useState<string | null>(initialServiceId);
   const [dayKey, setDayKey] = useState(initialDayKey);
   const [slotsState, setSlotsState] = useState<SlotsState>({ status: 'loading' });
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);

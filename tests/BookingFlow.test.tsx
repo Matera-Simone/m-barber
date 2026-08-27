@@ -71,6 +71,25 @@ describe('BookingFlow — schermata 1 (scelta servizio)', () => {
   });
 });
 
+describe('BookingFlow — initialServiceId (da "Prenota di nuovo" sulla home)', () => {
+  it('senza initialServiceId parte dalla schermata di scelta servizio, come prima', () => {
+    render(<BookingFlow {...DEFAULT_PROPS} />);
+
+    expect(screen.getByRole('button', { name: 'Avanti' })).toBeInTheDocument();
+    expect(mockGetDayAvailabilityAction).not.toHaveBeenCalled();
+  });
+
+  it('con initialServiceId salta la scelta servizio e apre direttamente l-agenda del giorno', async () => {
+    render(<BookingFlow {...DEFAULT_PROPS} initialServiceId="svc-taglio" />);
+
+    await waitFor(() =>
+      expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-08-13')
+    );
+    expect(screen.queryByRole('button', { name: 'Avanti' })).not.toBeInTheDocument();
+    expect(screen.getByText('Taglio')).toBeInTheDocument();
+  });
+});
+
 describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
   async function goToDayScreen(user: ReturnType<typeof userEvent.setup>) {
     render(<BookingFlow {...DEFAULT_PROPS} />);

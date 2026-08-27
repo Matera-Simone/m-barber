@@ -118,6 +118,33 @@ export function formatTimeOnly(iso: string, timezone: string): string {
   }).format(new Date(iso));
 }
 
+// Differenza in giorni di calendario tra due chiavi "YYYY-MM-DD",
+// nel fuso in cui sono gia' state calcolate (nessun fuso qui: l'aritmetica
+// e' su un giorno "ingenuo" ancorato a mezzanotte UTC, la stessa tecnica di
+// addDaysToDayKey nella dashboard cliente).
+function daysBetweenDayKeys(fromKey: string, toKey: string): number {
+  const toUtcMillis = (key: string) => {
+    const [year, month, day] = key.split('-').map(Number);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.round((toUtcMillis(toKey) - toUtcMillis(fromKey)) / DAY_MS);
+}
+
+// Etichetta relativa per un giorno FUTURO nel fuso del salone ("Oggi",
+// "Domani", "Tra 5 giorni"): per la card "Prossimo appuntamento" della
+// dashboard cliente. null per una chiave nel passato — non dovrebbe
+// succedere per un appuntamento attivo, ma non e' compito di questa
+// funzione decidere cosa mostrare in quel caso.
+export function formatRelativeDayLabel(dayKey: string, timezone: string): string | null {
+  const todayKey = toDayKey(new Date(), timezone);
+  const diff = daysBetweenDayKeys(todayKey, dayKey);
+
+  if (diff < 0) return null;
+  if (diff === 0) return 'Oggi';
+  if (diff === 1) return 'Domani';
+  return `Tra ${diff} giorni`;
+}
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;

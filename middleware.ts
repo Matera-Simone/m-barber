@@ -40,22 +40,7 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // incluso chi non ha mai fatto login (un cliente potenziale, il
 // revisore dello store), non solo dal professionista o da un cliente
 // gia' registrato.
-// TEMPORANEO (rimuovere appena rigenerato il refresh token OAuth di
-// Google Calendar, incidente del 25/08/2026): il refresh token e'
-// scaduto perche' il progetto OAuth su Google Cloud e' ancora in
-// modalita' "Testing", che Google forza a scadere dopo 7 giorni
-// indipendentemente dall'uso. Il professionista deve poter completare
-// da solo, sul proprio telefono, il flusso /api/google/auth ->
-// consenso Google -> /api/google/callback (che mostra il nuovo
-// refresh_token a schermo) senza avere accesso alla dashboard admin.
-// Nessun dato sensibile nostro viene esposto da queste due route in se':
-// /api/google/auth si limita a rimandare a un URL di consenso Google
-// legittimo, /api/google/callback scambia un "code" a uso unico emesso
-// da Google specificamente per l'account che ha appena consentito.
-const TEMP_GOOGLE_REAUTH_PATHS = ['/api/google/auth', '/api/google/callback'];
-
 const PUBLIC_PATHS = [
-  ...TEMP_GOOGLE_REAUTH_PATHS,
   '/login',
   '/api/whatsapp/webhook',
   '/manifest.webmanifest',

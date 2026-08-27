@@ -87,12 +87,22 @@ const config: Config = {
           '60%': { opacity: '1', backgroundColor: 'rgba(46, 111, 100, 0.18)' },
           '100%': { opacity: '1', backgroundColor: 'rgba(46, 111, 100, 0)' },
         },
+        // Comparsa molto leggera di una sezione al primo render (dashboard
+        // cliente): fade + un piccolo scivolamento verticale, mai un
+        // ingresso vistoso. Puro CSS (nessun JS/client component): parte da
+        // sola al paint iniziale, coerente con AccountPage che resta un
+        // Server Component.
+        'fade-slide-in': {
+          '0%': { opacity: '0', transform: 'translateY(8px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
       },
       animation: {
         'pulse-dot': 'pulse-dot 2.5s ease-in-out infinite',
         'row-enter': 'row-enter 1.8s ease-out',
         'row-exit': 'row-exit 1.8s ease-in',
         'confirm-glow': 'confirm-glow 1.8s ease-out',
+        'fade-slide-in': 'fade-slide-in 0.4s ease-out both',
       },
     },
   },

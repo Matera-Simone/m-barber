@@ -12,7 +12,19 @@ import BookingFlow from './BookingFlow';
 // Stessa riverifica di app/account/page.tsx: il middleware ha gia'
 // bloccato le richieste senza sessione prima di arrivare qui, questa
 // serve solo a leggere il numero dal token per caricare nome e servizi.
-export default async function PrenotaPage() {
+//
+// searchParams.servizio (opzionale, da /account?"Prenota di nuovo"): id di
+// un servizio da preselezionare, per saltare lo schermo di scelta quando
+// il cliente arriva da una scorciatoia che lo conosce gia'. Nessuna nuova
+// logica di prenotazione: e' lo stesso BookingFlow, solo con uno stato
+// iniziale diverso — se l'id non corrisponde a nessun servizio reale (es.
+// link vecchio dopo che il servizio e' stato rimosso), si ricade sul
+// normale primo schermo di scelta, mai un flusso rotto.
+export default async function PrenotaPage({
+  searchParams,
+}: {
+  searchParams: { servizio?: string };
+}) {
   const token = cookies().get(CLIENT_SESSION_COOKIE)?.value;
   const session = token ? await verifyClientSessionToken(token) : null;
 
@@ -40,6 +52,11 @@ export default async function PrenotaPage() {
     getClientName(session.phone),
   ]);
 
+  const requestedServiceId = searchParams.servizio;
+  const initialServiceId = services.some((s) => s.id === requestedServiceId)
+    ? requestedServiceId!
+    : null;
+
   return (
     <AccountShell>
       <BookingFlow
@@ -57,6 +74,7 @@ export default async function PrenotaPage() {
         // dal resto del sistema (checkDayAvailability, hasEnoughNotice).
         initialDayKey={toDayKey(new Date(), business.timezone)}
         clientName={clientName}
+        initialServiceId={initialServiceId}
       />
     </AccountShell>
   );

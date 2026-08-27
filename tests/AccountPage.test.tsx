@@ -27,8 +27,15 @@ jest.mock('@/lib/businesses', () => ({
 }));
 
 const mockFindActiveAppointments = jest.fn();
+const mockFindPastAppointments = jest.fn();
 jest.mock('@/lib/appointments', () => ({
   findActiveAppointments: (...args: unknown[]) => mockFindActiveAppointments(...args),
+  findPastAppointments: (...args: unknown[]) => mockFindPastAppointments(...args),
+}));
+
+const mockListServices = jest.fn();
+jest.mock('@/lib/services', () => ({
+  listServices: (...args: unknown[]) => mockListServices(...args),
 }));
 
 const mockRedirect = jest.fn();
@@ -39,7 +46,7 @@ jest.mock('next/navigation', () => ({
   redirect: (...args: unknown[]) => mockRedirect(...args),
 }));
 
-// AccountShell (hamburger/drawer/chat) ha i suoi test dedicati
+// AccountShell (hamburger/drawer/bottom nav) ha i suoi test dedicati
 // (tests/AccountShell.test.tsx): qui basta un doppio passthrough, cosi'
 // questi test restano concentrati sul contenuto della dashboard, non
 // sugli interni della sidebar (che tra l'altro userebbe usePathname,
@@ -67,7 +74,7 @@ jest.mock('@/app/components/AppointmentCancelButton', () => ({
 import AccountPage from '@/app/account/page';
 
 const TIMEZONE = 'Europe/Rome';
-const BUSINESS = { timezone: TIMEZONE };
+const BUSINESS = { id: 'biz-1', timezone: TIMEZONE };
 
 function appointment(overrides: Record<string, unknown> = {}) {
   return {
@@ -105,6 +112,8 @@ describe('AccountPage (dashboard cliente)', () => {
     mockGetBusiness.mockResolvedValue(BUSINESS);
     mockGetClientName.mockResolvedValue(null);
     mockFindActiveAppointments.mockResolvedValue([]);
+    mockFindPastAppointments.mockResolvedValue([]);
+    mockListServices.mockResolvedValue([]);
   });
 
   it('bug che deve restare corretto: senza un cookie di sessione valido reindirizza al login cliente', async () => {
@@ -117,38 +126,40 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(mockFindActiveAppointments).not.toHaveBeenCalled();
   });
 
-  it('mostra il nome del cliente se noto, e il numero come conferma della sessione', async () => {
+  it('mostra il nome del cliente se noto, senza mostrare informazioni tecniche (telefono)', async () => {
     mockGetClientName.mockResolvedValue('Simone Matera');
 
     render(await AccountPage());
 
-    expect(screen.getByText('Ciao, Simone Matera')).toBeInTheDocument();
-    expect(screen.getByText(/393664571614/)).toBeInTheDocument();
+    expect(screen.getByText(/Ciao, Simone Matera/)).toBeInTheDocument();
+    expect(screen.queryByText(/393664571614/)).not.toBeInTheDocument();
   });
 
   it('mostra un saluto generico se il nome non e ancora noto', async () => {
     render(await AccountPage());
 
-    expect(screen.getByText('Bentornato')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Bentornato' })).toBeInTheDocument();
   });
 
-  it('stato vuoto: nessuna prenotazione mostra la CTA per prenotare, nessuna sezione appuntamenti', async () => {
+  it('stato vuoto: nessuna prenotazione mostra la CTA per prenotare', async () => {
     render(await AccountPage());
 
-    expect(screen.getByText(/non hai ancora nessuna prenotazione/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Prenota' })).toHaveAttribute('href', '/account/prenota');
-    expect(screen.queryByText('Prossimo appuntamento')).not.toBeInTheDocument();
-    expect(screen.queryByText('Prenotazioni')).not.toBeInTheDocument();
+    expect(screen.getByText('Nessun appuntamento in programma')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Prenota il tuo prossimo taglio/ })).toHaveAttribute(
+      'href',
+      '/account/prenota'
+    );
+    expect(screen.queryByText('Altri appuntamenti')).not.toBeInTheDocument();
   });
 
-  it('con una sola prenotazione mostra solo la card "Prossimo appuntamento", nessuna sezione "Prenotazioni"', async () => {
+  it('con una sola prenotazione mostra la card "Prossimo appuntamento", nessuna sezione "Altri appuntamenti"', async () => {
     mockFindActiveAppointments.mockResolvedValue([appointment({ serviceName: 'Taglio' })]);
 
     render(await AccountPage());
 
     expect(screen.getByText('Prossimo appuntamento')).toBeInTheDocument();
     expect(screen.getByText('Taglio')).toBeInTheDocument();
-    expect(screen.queryByText('Prenotazioni')).not.toBeInTheDocument();
+    expect(screen.queryByText('Altri appuntamenti')).not.toBeInTheDocument();
   });
 
   it('bug da prevenire: con piu prenotazioni la prima cronologicamente e sempre quella in evidenza, non l-ultima dell-array', async () => {
@@ -174,7 +185,7 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(featured).not.toBeNull();
     expect(featured!.textContent).toContain('Barba');
 
-    const list = screen.getByText('Prenotazioni').closest('section');
+    const list = screen.getByText('Altri appuntamenti').closest('section');
     expect(list).not.toBeNull();
     expect(list!.textContent).toContain('Taglio e barba');
     expect(list!.textContent).not.toContain('Barba');
@@ -196,7 +207,7 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(screen.getByText('Domani')).toBeInTheDocument();
   });
 
-  it('non mostra nessun badge se il prossimo appuntamento e oltre domani', async () => {
+  it('mostra "Tra N giorni" se il prossimo appuntamento e oltre domani', async () => {
     mockFindActiveAppointments.mockResolvedValue([
       appointment({ startTime: new Date(Date.now() + 240 * 3_600_000).toISOString() }),
     ]);
@@ -205,6 +216,7 @@ describe('AccountPage (dashboard cliente)', () => {
 
     expect(screen.queryByText('Oggi')).not.toBeInTheDocument();
     expect(screen.queryByText('Domani')).not.toBeInTheDocument();
+    expect(screen.getByText(/^Tra \d+ giorni$/)).toBeInTheDocument();
   });
 
   it('non inventa dati del salone se non e raggiungibile: usa comunque le prenotazioni reali con un fuso di default', async () => {
@@ -214,5 +226,65 @@ describe('AccountPage (dashboard cliente)', () => {
     render(await AccountPage());
 
     expect(screen.getByText('Taglio')).toBeInTheDocument();
+    // Senza business non c'e' un business.id: i servizi non vengono
+    // nemmeno interrogati, mai inventati (principio 5).
+    expect(mockListServices).not.toHaveBeenCalled();
+  });
+
+  it('"Prenota di nuovo": propone i servizi usati piu di recente, con link diretto alla prenotazione', async () => {
+    mockFindPastAppointments.mockResolvedValue([
+      appointment({ id: 'past-1', serviceName: 'Barba', startTime: '2026-01-01T10:00:00Z' }),
+    ]);
+    mockListServices.mockResolvedValue([
+      { id: 'svc-barba', name: 'Barba', durationMinutes: 20, priceEuros: 15 },
+      { id: 'svc-taglio', name: 'Taglio', durationMinutes: 30, priceEuros: 20 },
+    ]);
+
+    render(await AccountPage());
+
+    expect(screen.getByText('Prenota di nuovo')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Barba/ });
+    expect(link).toHaveAttribute('href', '/account/prenota?servizio=svc-barba');
+  });
+
+  it('senza storico e senza servizi configurati, non mostra "Prenota di nuovo"', async () => {
+    render(await AccountPage());
+
+    expect(screen.queryByText('Prenota di nuovo')).not.toBeInTheDocument();
+  });
+
+  it('"Ultimo appuntamento": mostra l-ultima prenotazione passata con una CTA che riusa lo stesso servizio', async () => {
+    mockFindPastAppointments.mockResolvedValue([
+      appointment({ id: 'past-1', serviceName: 'Taglio', startTime: '2026-01-15T10:30:00Z' }),
+    ]);
+    mockListServices.mockResolvedValue([
+      { id: 'svc-taglio', name: 'Taglio', durationMinutes: 30, priceEuros: 20 },
+    ]);
+
+    render(await AccountPage());
+
+    expect(screen.getByText('Ultimo appuntamento')).toBeInTheDocument();
+    const section = screen.getByText('Ultimo appuntamento').closest('section');
+    expect(section!.textContent).toContain('Taglio');
+    const cta = screen.getByRole('link', { name: /Prenota di nuovo/ });
+    expect(cta).toHaveAttribute('href', '/account/prenota?servizio=svc-taglio');
+  });
+
+  it('"Ultimo appuntamento": se il servizio non esiste piu nel catalogo, la CTA ricade sul flusso normale', async () => {
+    mockFindPastAppointments.mockResolvedValue([
+      appointment({ id: 'past-1', serviceName: 'Servizio rimosso', startTime: '2026-01-15T10:30:00Z' }),
+    ]);
+    mockListServices.mockResolvedValue([]);
+
+    render(await AccountPage());
+
+    const cta = screen.getByRole('link', { name: /Prenota di nuovo/ });
+    expect(cta).toHaveAttribute('href', '/account/prenota');
+  });
+
+  it('senza storico passato, non mostra "Ultimo appuntamento"', async () => {
+    render(await AccountPage());
+
+    expect(screen.queryByText('Ultimo appuntamento')).not.toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@ import {
   formatDayHeader,
   formatLocalDateTime,
   formatOwnerDateTime,
+  formatRelativeDayLabel,
   formatRelativeTime,
   toDayKey,
   zonedTimeToUtcMillis,
@@ -127,6 +128,41 @@ describe('formatDateList', () => {
 
   it('deduplica le date ripetute', () => {
     expect(formatDateList(['2026-07-25', '2026-07-25'], TIMEZONE)).toBe('sabato 25 luglio');
+  });
+});
+
+describe('formatRelativeDayLabel', () => {
+  it('restituisce "Oggi" per la chiave del giorno corrente', () => {
+    const todayKey = toDayKey(new Date(), TIMEZONE);
+
+    expect(formatRelativeDayLabel(todayKey, TIMEZONE)).toBe('Oggi');
+  });
+
+  it('restituisce "Domani" per la chiave del giorno successivo', () => {
+    const todayKey = toDayKey(new Date(), TIMEZONE);
+    const tomorrow = new Date(`${todayKey}T12:00:00Z`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const tomorrowKey = tomorrow.toISOString().slice(0, 10);
+
+    expect(formatRelativeDayLabel(tomorrowKey, TIMEZONE)).toBe('Domani');
+  });
+
+  it('restituisce "Tra N giorni" per date piu lontane nel futuro', () => {
+    const todayKey = toDayKey(new Date(), TIMEZONE);
+    const future = new Date(`${todayKey}T12:00:00Z`);
+    future.setUTCDate(future.getUTCDate() + 5);
+    const futureKey = future.toISOString().slice(0, 10);
+
+    expect(formatRelativeDayLabel(futureKey, TIMEZONE)).toBe('Tra 5 giorni');
+  });
+
+  it('restituisce null per una chiave nel passato', () => {
+    const todayKey = toDayKey(new Date(), TIMEZONE);
+    const past = new Date(`${todayKey}T12:00:00Z`);
+    past.setUTCDate(past.getUTCDate() - 1);
+    const pastKey = past.toISOString().slice(0, 10);
+
+    expect(formatRelativeDayLabel(pastKey, TIMEZONE)).toBeNull();
   });
 });
 

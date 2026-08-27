@@ -6,13 +6,15 @@ jest.mock('web-push', () => ({
 }));
 
 const mockListSubscriptionsForBusiness = jest.fn();
+const mockListSubscriptionsForPhone = jest.fn();
 const mockRemoveSubscription = jest.fn();
 jest.mock('@/lib/pushSubscriptions', () => ({
   listSubscriptionsForBusiness: (...args: unknown[]) => mockListSubscriptionsForBusiness(...args),
+  listSubscriptionsForPhone: (...args: unknown[]) => mockListSubscriptionsForPhone(...args),
   removeSubscription: (...args: unknown[]) => mockRemoveSubscription(...args),
 }));
 
-import { notifyOwnerPush } from '@/lib/webPush';
+import { notifyClientPush, notifyOwnerPush } from '@/lib/webPush';
 
 const SUBSCRIPTION = { endpoint: 'https://push.example.com/abc', p256dh: 'p', auth: 'a' };
 const MESSAGE = { title: 'Prenotazione cancellata', body: 'Mario Rossi, Taglio, 14:00' };
@@ -94,5 +96,38 @@ describe('notifyOwnerPush', () => {
     expect(mockSendNotification).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('VAPID'));
     errorSpy.mockRestore();
+  });
+});
+
+describe('notifyClientPush', () => {
+  it('non invia nulla se il cliente non ha iscrizioni attive', async () => {
+    mockListSubscriptionsForPhone.mockResolvedValue([]);
+
+    await notifyClientPush('393664571614', MESSAGE);
+
+    expect(mockSendNotification).not.toHaveBeenCalled();
+  });
+
+  it('invia la notifica a ogni dispositivo del cliente, cercando per numero di telefono (non per business)', async () => {
+    mockListSubscriptionsForPhone.mockResolvedValue([SUBSCRIPTION]);
+    mockSendNotification.mockResolvedValue(undefined);
+
+    await notifyClientPush('393664571614', MESSAGE);
+
+    expect(mockListSubscriptionsForPhone).toHaveBeenCalledWith('393664571614');
+    expect(mockListSubscriptionsForBusiness).not.toHaveBeenCalled();
+    expect(mockSendNotification).toHaveBeenCalledWith(
+      { endpoint: SUBSCRIPTION.endpoint, keys: { p256dh: 'p', auth: 'a' } },
+      JSON.stringify(MESSAGE)
+    );
+  });
+
+  it('rimuove l-iscrizione scaduta o revocata (404/410), stesso comportamento di notifyOwnerPush', async () => {
+    mockListSubscriptionsForPhone.mockResolvedValue([SUBSCRIPTION]);
+    mockSendNotification.mockRejectedValue({ statusCode: 404 });
+
+    await notifyClientPush('393664571614', MESSAGE);
+
+    expect(mockRemoveSubscription).toHaveBeenCalledWith(SUBSCRIPTION.endpoint);
   });
 });

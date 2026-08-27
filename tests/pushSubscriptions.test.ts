@@ -18,6 +18,7 @@ jest.mock('@/lib/supabase', () => {
 
 import {
   listSubscriptionsForBusiness,
+  listSubscriptionsForPhone,
   parsePushSubscriptionJson,
   removeSubscription,
   saveSubscription,
@@ -77,7 +78,23 @@ describe('saveSubscription', () => {
         endpoint: 'https://push.example.com/abc',
         p256dh: 'p',
         auth: 'a',
+        phone_number: null,
       },
+      { onConflict: 'endpoint' }
+    );
+  });
+
+  it('salva il numero di telefono quando fornito (iscrizione di un cliente, non del professionista)', async () => {
+    mockUpsert.mockResolvedValue({ error: null });
+
+    await saveSubscription(
+      'biz-1',
+      { endpoint: 'https://push.example.com/abc', p256dh: 'p', auth: 'a' },
+      '393664571614'
+    );
+
+    expect(mockUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ phone_number: '393664571614' }),
       { onConflict: 'endpoint' }
     );
   });
@@ -131,6 +148,28 @@ describe('listSubscriptionsForBusiness', () => {
     mockSelectEq.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
 
     const result = await listSubscriptionsForBusiness('biz-1');
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('listSubscriptionsForPhone', () => {
+  it('restituisce le iscrizioni del cliente, filtrando per numero di telefono', async () => {
+    mockSelectEq.mockResolvedValue({
+      data: [{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }],
+      error: null,
+    });
+
+    const result = await listSubscriptionsForPhone('393664571614');
+
+    expect(result).toEqual([{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }]);
+    expect(mockSelectEq).toHaveBeenCalledWith('phone_number', '393664571614');
+  });
+
+  it('restituisce un array vuoto se la query fallisce, senza esplodere', async () => {
+    mockSelectEq.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await listSubscriptionsForPhone('393664571614');
 
     expect(result).toEqual([]);
   });

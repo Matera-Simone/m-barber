@@ -1,9 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { subscribeToPushAction, unsubscribeFromPushAction } from '@/app/actions';
+import type { ActionResult } from '@/app/actions';
 
 type Status = 'checking' | 'unsupported' | 'subscribed' | 'unsubscribed' | 'denied' | 'busy' | 'error';
+
+interface PushNotificationToggleProps {
+  // Chi chiama decide QUALE iscrizione salvare (professionista o
+  // cliente specifico): questo componente non lo sa e non deve saperlo,
+  // resta identico nei due usi — solo le Server Action passate cambiano
+  // (app/actions.ts per la dashboard admin, app/account/actions.ts per
+  // l'area cliente, entrambe sulla stessa tabella push_subscriptions).
+  subscribeAction: (subscriptionJson: unknown) => Promise<ActionResult>;
+  unsubscribeAction: (endpoint: string) => Promise<ActionResult>;
+}
 
 // Boilerplate standard del Push API: applicationServerKey vuole un
 // Uint8Array, non la stringa base64url che arriva dalla env var —
@@ -20,15 +30,18 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 }
 
 /**
- * Notifiche push al professionista sul dispositivo dove ha installato
- * la PWA (o anche solo aperto il sito, il Push API non richiede
- * l'installazione) — funzionano anche se l'app non e' aperta in quel
- * momento, a differenza del pannello "Prossimi appuntamenti" che avvisa
- * solo chi lo sta guardando dal vivo in quel preciso istante. Ogni
- * dispositivo ha la sua iscrizione: attivarle su un telefono non le
- * attiva automaticamente su un altro.
+ * Notifiche push sul dispositivo dove e' installata la PWA (o anche solo
+ * aperto il sito, il Push API non richiede l'installazione) — funzionano
+ * anche se l'app non e' aperta in quel momento. Ogni dispositivo ha la
+ * sua iscrizione: attivarle su un telefono non le attiva automaticamente
+ * su un altro. Componente condiviso tra dashboard admin (avvisi al
+ * professionista) e area cliente (promemoria appuntamento): identico in
+ * entrambi, cambiano solo le Server Action ricevute come prop.
  */
-export default function PushNotificationToggle() {
+export default function PushNotificationToggle({
+  subscribeAction,
+  unsubscribeAction,
+}: PushNotificationToggleProps) {
   const [status, setStatus] = useState<Status>('checking');
   const [error, setError] = useState<string | null>(null);
 
@@ -89,7 +102,7 @@ export default function PushNotificationToggle() {
         applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
       });
 
-      const result = await subscribeToPushAction(subscription.toJSON());
+      const result = await subscribeAction(subscription.toJSON());
       if (!result.success) {
         setStatus('error');
         setError(result.error);
@@ -111,7 +124,7 @@ export default function PushNotificationToggle() {
       const subscription = await registration?.pushManager.getSubscription();
       if (subscription) {
         await subscription.unsubscribe();
-        await unsubscribeFromPushAction(subscription.endpoint);
+        await unsubscribeAction(subscription.endpoint);
       }
       setStatus('unsubscribed');
     } catch {

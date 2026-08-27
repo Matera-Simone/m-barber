@@ -27,6 +27,19 @@ export function toDayKey(date: Date, timezone: string): string {
   }).format(date);
 }
 
+// Sposta una chiave giorno di `delta` giorni di calendario (positivo o
+// negativo). Aritmetica su un giorno "ingenuo" ancorato a mezzogiorno UTC
+// (mai mezzanotte, per restare lontani da un cambio di data per un pelo):
+// nessun fuso orario qui, dayKey e' gia' una data di calendario pura, non
+// un istante — sommare giorni non richiede sapere in che fuso verra' poi
+// interpretata.
+export function addDaysToDayKey(dayKey: string, delta: number): string {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  date.setUTCDate(date.getUTCDate() + delta);
+  return date.toISOString().slice(0, 10);
+}
+
 // "venerdi 25 luglio", minuscolo (come lo restituisce Intl in italiano):
 // nucleo di formattazione condiviso tra formatDayHeader (che aggiunge
 // "Oggi," e la maiuscola per un'intestazione autonoma) e formatDateList

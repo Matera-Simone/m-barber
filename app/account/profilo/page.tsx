@@ -1,9 +1,10 @@
 import { LogOut } from 'lucide-react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { logoutClientAction } from '@/app/account/actions';
+import { logoutClientAction, subscribeClientToPushAction, unsubscribeClientFromPushAction } from '@/app/account/actions';
 import AccountShell from '@/app/components/AccountShell';
 import DeleteAccountButton from '@/app/components/DeleteAccountButton';
+import PushNotificationToggle from '@/app/components/PushNotificationToggle';
 import { getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 
@@ -34,6 +35,19 @@ export default async function ProfiloPage() {
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-ink/50">Telefono</p>
             <p className="mt-0.5 text-sm text-ink">+{session.phone}</p>
+          </div>
+        </section>
+
+        <section className="mt-8">
+          <p className="text-xs font-medium uppercase tracking-wide text-ink/50">Notifiche</p>
+          <p className="mt-1 text-sm text-ink/60">
+            Ricevi un promemoria push il giorno prima del tuo appuntamento.
+          </p>
+          <div className="mt-3">
+            <PushNotificationToggle
+              subscribeAction={subscribeClientToPushAction}
+              unsubscribeAction={unsubscribeClientFromPushAction}
+            />
           </div>
         </section>
 

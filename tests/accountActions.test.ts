@@ -48,6 +48,29 @@ jest.mock('@/lib/appointments', () => ({
   deleteAppointmentsForPhone: (...args: unknown[]) => mockDeleteAppointmentsForPhone(...args),
 }));
 
+const mockSaveSubscription = jest.fn();
+const mockRemoveSubscription = jest.fn();
+jest.mock('@/lib/pushSubscriptions', () => ({
+  saveSubscription: (...args: unknown[]) => mockSaveSubscription(...args),
+  removeSubscription: (...args: unknown[]) => mockRemoveSubscription(...args),
+  // Stesso motivo di tests/actions.test.ts: non jest.requireActual, il
+  // modulo reale importa anche ./supabase (per le altre funzioni), che
+  // fallirebbe a costruirsi senza le env var di Supabase in questo
+  // ambiente di test. Reimplementata qui identica, pura e senza
+  // dipendenze — la sua validazione ha comunque i suoi stessi test
+  // dedicati in tests/pushSubscriptions.test.ts.
+  parsePushSubscriptionJson: (json: unknown) => {
+    if (typeof json !== 'object' || json === null) return null;
+    const { endpoint, keys } = json as { endpoint?: unknown; keys?: unknown };
+    if (typeof endpoint !== 'string' || !endpoint) return null;
+    if (typeof keys !== 'object' || keys === null) return null;
+    const { p256dh, auth } = keys as { p256dh?: unknown; auth?: unknown };
+    if (typeof p256dh !== 'string' || !p256dh) return null;
+    if (typeof auth !== 'string' || !auth) return null;
+    return { endpoint, p256dh, auth };
+  },
+}));
+
 const mockLogAppointmentEvent = jest.fn();
 const mockDeleteAppointmentEventsForPhone = jest.fn();
 jest.mock('@/lib/appointmentEvents', () => ({
@@ -89,6 +112,8 @@ import {
   loginClientAction,
   logoutClientAction,
   registerClientAction,
+  subscribeClientToPushAction,
+  unsubscribeClientFromPushAction,
 } from '@/app/account/actions';
 
 describe('registerClientAction', () => {
@@ -414,5 +439,101 @@ describe('deleteClientAccountAction', () => {
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
     expect(mockCookieDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe('subscribeClientToPushAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rifiuta senza sessione valida, senza chiamare saveSubscription', async () => {
+    mockCookieGet.mockReturnValue(undefined);
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await subscribeClientToPushAction({ endpoint: 'https://push.example.com/1' });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockSaveSubscription).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta un payload di iscrizione non valido, senza chiamare saveSubscription', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+
+    const result = await subscribeClientToPushAction({ endpoint: '' });
+
+    expect(result).toEqual({ success: false, error: 'Iscrizione non valida.' });
+    expect(mockSaveSubscription).not.toHaveBeenCalled();
+  });
+
+  it('salva l-iscrizione con il telefono della sessione, mai un parametro esterno', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue({ id: 'biz-1' });
+    mockSaveSubscription.mockResolvedValue(true);
+
+    const result = await subscribeClientToPushAction({
+      endpoint: 'https://push.example.com/1',
+      keys: { p256dh: 'p', auth: 'a' },
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(mockSaveSubscription).toHaveBeenCalledWith(
+      'biz-1',
+      { endpoint: 'https://push.example.com/1', p256dh: 'p', auth: 'a' },
+      '393664571614'
+    );
+  });
+
+  it('restituisce un errore se il salvataggio fallisce, senza esplodere', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetBusiness.mockResolvedValue({ id: 'biz-1' });
+    mockSaveSubscription.mockResolvedValue(false);
+
+    const result = await subscribeClientToPushAction({
+      endpoint: 'https://push.example.com/1',
+      keys: { p256dh: 'p', auth: 'a' },
+    });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+});
+
+describe('unsubscribeClientFromPushAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rifiuta senza sessione valida, senza chiamare removeSubscription', async () => {
+    mockCookieGet.mockReturnValue(undefined);
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await unsubscribeClientFromPushAction('https://push.example.com/1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockRemoveSubscription).not.toHaveBeenCalled();
+  });
+
+  it('rimuove l-iscrizione per endpoint', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockRemoveSubscription.mockResolvedValue(true);
+
+    const result = await unsubscribeClientFromPushAction('https://push.example.com/1');
+
+    expect(result).toEqual({ success: true });
+    expect(mockRemoveSubscription).toHaveBeenCalledWith('https://push.example.com/1');
+  });
+
+  it('restituisce un errore se la rimozione fallisce, senza esplodere', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockRemoveSubscription.mockResolvedValue(false);
+
+    const result = await unsubscribeClientFromPushAction('https://push.example.com/1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
   });
 });

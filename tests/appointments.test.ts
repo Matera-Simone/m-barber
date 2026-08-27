@@ -12,10 +12,17 @@ jest.mock('@/lib/supabase', () => {
   // altrove e' un resolver terminale, non seguito da .limit()).
   const mockOrderPast = jest.fn(() => ({ limit: mockLimit }));
   const mockLte = jest.fn(() => ({ order: mockOrderPast }));
+  // findAppointmentsNeedingReminder incatena .is() (reminder_sent_at IS
+  // NULL) poi .gte().lt() sull'orario, con .lt() come resolver terminale:
+  // percorso dedicato, non condiviso con gli altri sopra (nessuno di loro
+  // usa .is()).
+  const mockLtReminder = jest.fn();
+  const mockGteReminder = jest.fn(() => ({ lt: mockLtReminder }));
+  const mockIs = jest.fn(() => ({ gte: mockGteReminder }));
   // findActiveAppointments incatena .gt() prima di .order(); listConfirmedAppointments
   // chiama .order() direttamente dopo il secondo .eq() — stesso mockOrder, due percorsi
   // diversi a valle.
-  const mockEqStatus = jest.fn(() => ({ gt: mockGt, order: mockOrder, lte: mockLte }));
+  const mockEqStatus = jest.fn(() => ({ gt: mockGt, order: mockOrder, lte: mockLte, is: mockIs }));
   // mockOrderToday e' un mock DEDICATO (non il mockOrder condiviso sopra):
   // listTodayAppointments lo chiama come ultimo passo dopo .gte().lt(), e
   // deve risolvere direttamente la Promise, un contratto diverso da
@@ -63,6 +70,9 @@ jest.mock('@/lib/supabase', () => {
       mockGte,
       mockLt,
       mockOrderToday,
+      mockIs,
+      mockGteReminder,
+      mockLtReminder,
     },
   };
 });
@@ -70,6 +80,7 @@ jest.mock('@/lib/supabase', () => {
 import {
   cancelAppointmentRecord,
   deleteAppointmentsForPhone,
+  findAppointmentsNeedingReminder,
   findPastAppointments,
   findUniqueActiveAppointment,
   groupUpcomingAppointmentsByDay,
@@ -77,6 +88,7 @@ import {
   insertAppointment,
   listConfirmedAppointments,
   listTodayAppointments,
+  markReminderSent,
   updateAppointmentTime,
 } from '@/lib/appointments';
 import type { AppointmentListItem } from '@/lib/appointments';
@@ -99,6 +111,9 @@ const {
   mockGte,
   mockLt,
   mockOrderToday,
+  mockIs,
+  mockGteReminder,
+  mockLtReminder,
 } = jest.requireMock('@/lib/supabase').__mocks;
 
 describe('insertAppointment', () => {
@@ -624,6 +639,86 @@ describe('updateAppointmentTime', () => {
       '2026-08-03T16:30:00+02:00',
       30
     );
+
+    expect(saved).toBe(false);
+  });
+});
+
+describe('findAppointmentsNeedingReminder', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('filtra per salone, confermati, senza promemoria gia mandato, e mappa il risultato', async () => {
+    mockLtReminder.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          phone_number: '391234567890',
+          service_name: 'Taglio',
+          start_time: '2026-08-28T09:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const result = await findAppointmentsNeedingReminder('biz-1', '2026-08-28', 'Europe/Rome');
+
+    expect(mockFrom).toHaveBeenCalledWith('appointments');
+    expect(mockEqPhone).toHaveBeenCalledWith('business_id', 'biz-1');
+    expect(mockEqStatus).toHaveBeenCalledWith('status', 'confirmed');
+    expect(mockIs).toHaveBeenCalledWith('reminder_sent_at', null);
+    expect(mockGteReminder).toHaveBeenCalledWith('start_time', expect.any(String));
+    expect(mockLtReminder).toHaveBeenCalledWith('start_time', expect.any(String));
+    expect(result).toEqual([
+      {
+        id: 'appt-1',
+        phoneNumber: '391234567890',
+        serviceName: 'Taglio',
+        startTime: '2026-08-28T09:00:00+02:00',
+      },
+    ]);
+  });
+
+  it('il confine [inizio, fine) copre esattamente 24 ore, il giorno dopo calcolato con addDaysToDayKey', async () => {
+    mockLtReminder.mockResolvedValue({ data: [], error: null });
+
+    await findAppointmentsNeedingReminder('biz-1', '2026-08-28', 'Europe/Rome');
+
+    const startIso = mockGteReminder.mock.calls[0][1];
+    const endIso = mockLtReminder.mock.calls[0][1];
+
+    expect(new Date(endIso).getTime() - new Date(startIso).getTime()).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it('restituisce un array vuoto (non esplode) se la query fallisce', async () => {
+    mockLtReminder.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await findAppointmentsNeedingReminder('biz-1', '2026-08-28', 'Europe/Rome');
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('markReminderSent', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('imposta reminder_sent_at per la riga corretta e restituisce true', async () => {
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const saved = await markReminderSent('appt-1');
+
+    expect(saved).toBe(true);
+    expect(mockUpdate).toHaveBeenCalledWith({ reminder_sent_at: expect.any(String) });
+    expect(mockUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
+  });
+
+  it('non esplode se l-aggiornamento fallisce, lo logga e restituisce false', async () => {
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const saved = await markReminderSent('appt-1');
 
     expect(saved).toBe(false);
   });

@@ -55,6 +55,20 @@ export function formatDayHeader(dayKey: string, timezone: string): string {
   return dayKey === todayKey ? `Oggi, ${formatted}` : capitalized;
 }
 
+// Abbreviazione del giorno della settimana (es. "lun", "mar") per la
+// striscia di giorni dell'agenda di prenotazione: nessun caso speciale per
+// "oggi" qui (e' la UI che lo decide confrontando dayKey con toDayKey(new
+// Date(), timezone), che le serve comunque per evidenziare lo stato
+// selezionato) — questa funzione fa solo la formattazione del giorno,
+// stesso principio di formatDayLabel. Ancora a mezzogiorno UTC, stessa
+// tecnica di formatDayLabel: evita che formattare in un fuso diverso
+// faccia scivolare la data sul giorno precedente/successivo.
+export function formatShortWeekdayLabel(dayKey: string, timezone: string): string {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  const anchor = new Date(Date.UTC(year, month - 1, day, 12));
+  return anchor.toLocaleDateString('it-IT', { weekday: 'short', timeZone: timezone }).replace(/\.$/, '');
+}
+
 // Elenco di date per una frase inline (es. l'avviso duplicati sulla
 // dashboard: "Rilevati 2 possibili doppioni (venerdi 25 luglio, sabato 26
 // luglio)"), non un'intestazione autonoma: niente maiuscola, niente

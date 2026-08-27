@@ -15,11 +15,6 @@ jest.mock('@/lib/clientSession', () => ({
   verifyClientSessionToken: (...args: unknown[]) => mockVerifyClientSessionToken(...args),
 }));
 
-const mockGetClientName = jest.fn();
-jest.mock('@/lib/clients', () => ({
-  getClientName: (...args: unknown[]) => mockGetClientName(...args),
-}));
-
 const mockGetBusiness = jest.fn();
 jest.mock('@/lib/businesses', () => ({
   getBusiness: (...args: unknown[]) => mockGetBusiness(...args),
@@ -85,7 +80,7 @@ describe('PrenotaPage', () => {
     expect(mockListServices).not.toHaveBeenCalled();
   });
 
-  it('passa servizi, fuso orario, giorni di chiusura, giorno iniziale e nome a BookingFlow', async () => {
+  it('passa servizi, fuso orario, giorni di chiusura e giorno iniziale a BookingFlow', async () => {
     mockCookieGet.mockReturnValue({ value: 'token-valido' });
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetBusiness.mockResolvedValue({
@@ -100,7 +95,6 @@ describe('PrenotaPage', () => {
     mockListServices.mockResolvedValue([
       { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13, extraField: 'ignorato' },
     ]);
-    mockGetClientName.mockResolvedValue('Mario Rossi');
 
     render(await PrenotaPage({ searchParams: {} }));
 
@@ -110,7 +104,6 @@ describe('PrenotaPage', () => {
       timezone: 'Europe/Rome',
       closedWeekdays: [1, 7],
       initialDayKey: expect.any(String),
-      clientName: 'Mario Rossi',
       initialServiceId: null,
     });
   });
@@ -122,7 +115,6 @@ describe('PrenotaPage', () => {
     mockListServices.mockResolvedValue([
       { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
     ]);
-    mockGetClientName.mockResolvedValue(null);
 
     render(await PrenotaPage({ searchParams: { servizio: 'svc-1' } }));
 
@@ -137,7 +129,6 @@ describe('PrenotaPage', () => {
     mockListServices.mockResolvedValue([
       { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
     ]);
-    mockGetClientName.mockResolvedValue(null);
 
     render(await PrenotaPage({ searchParams: { servizio: 'servizio-rimosso' } }));
 

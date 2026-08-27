@@ -5,6 +5,7 @@ import {
   formatOwnerDateTime,
   formatRelativeDayLabel,
   formatRelativeTime,
+  formatShortWeekdayLabel,
   toDayKey,
   zonedTimeToUtcMillis,
 } from '@/lib/dateFormat';
@@ -163,6 +164,18 @@ describe('formatRelativeDayLabel', () => {
     const pastKey = past.toISOString().slice(0, 10);
 
     expect(formatRelativeDayLabel(pastKey, TIMEZONE)).toBeNull();
+  });
+});
+
+describe('formatShortWeekdayLabel', () => {
+  it('restituisce l-abbreviazione del giorno della settimana, senza punto finale', () => {
+    // Fissa: 2026-07-25 e' un sabato.
+    expect(formatShortWeekdayLabel('2026-07-25', TIMEZONE)).toBe('sab');
+  });
+
+  it('applica il fuso indicato, non un calcolo a mezzanotte UTC', () => {
+    // 2026-01-15 e' un giovedi'.
+    expect(formatShortWeekdayLabel('2026-01-15', TIMEZONE)).toBe('gio');
   });
 });
 

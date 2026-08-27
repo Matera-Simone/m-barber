@@ -2,7 +2,6 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import AccountShell from '@/app/components/AccountShell';
 import { getBusiness } from '@/lib/businesses';
-import { getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 import { toDayKey } from '@/lib/dateFormat';
 import { listServices } from '@/lib/services';
@@ -47,10 +46,7 @@ export default async function PrenotaPage({
     );
   }
 
-  const [services, clientName] = await Promise.all([
-    listServices(business.id),
-    getClientName(session.phone),
-  ]);
+  const services = await listServices(business.id);
 
   const requestedServiceId = searchParams.servizio;
   const initialServiceId = services.some((s) => s.id === requestedServiceId)
@@ -73,7 +69,6 @@ export default async function PrenotaPage({
         // quello del salone, e "oggi" deve essere lo stesso concetto usato
         // dal resto del sistema (checkDayAvailability, hasEnoughNotice).
         initialDayKey={toDayKey(new Date(), business.timezone)}
-        clientName={clientName}
         initialServiceId={initialServiceId}
       />
     </AccountShell>

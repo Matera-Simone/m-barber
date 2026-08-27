@@ -72,13 +72,21 @@ export interface StoredPushSubscription {
   auth: string;
 }
 
+// Bug reale trovato in produzione (non solo teorico): senza .is('phone_number',
+// null), questa query restituiva anche le iscrizioni dei clienti (stesso
+// business_id), quindi notifyOwnerPush mandava le notifiche riservate al
+// professionista (es. "X ha cancellato...") a ogni cliente iscritto — una
+// fuga di dati reale, non solo un fastidio. phone_number IS NULL e' l'unico
+// modo per distinguere "iscrizione del professionista" da "iscrizione di un
+// cliente" nella stessa tabella (vedi saveSubscription).
 export async function listSubscriptionsForBusiness(
   businessId: string
 ): Promise<StoredPushSubscription[]> {
   const { data, error } = await supabase
     .from(PUSH_SUBSCRIPTIONS_TABLE)
     .select('endpoint, p256dh, auth')
-    .eq('business_id', businessId);
+    .eq('business_id', businessId)
+    .is('phone_number', null);
 
   if (error) {
     console.error('Errore nel caricare le iscrizioni push da Supabase:', error);

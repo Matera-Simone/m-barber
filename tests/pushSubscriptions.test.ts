@@ -2,6 +2,13 @@ jest.mock('@/lib/supabase', () => {
   const mockUpsert = jest.fn();
   const mockDeleteEq = jest.fn();
   const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
+  // listSubscriptionsForBusiness incatena .is('phone_number', null) dopo
+  // .eq('business_id', ...); listSubscriptionsForPhone invece risolve
+  // .eq('phone_number', ...) direttamente, senza .is() a seguire (vedi il
+  // commento su lib/pushSubscriptions.ts sul perche' di questa differenza).
+  // Stesso mockSelectEq per entrambe (nessun test esercita i due percorsi
+  // insieme): ogni test imposta l'implementazione che gli serve.
+  const mockIs = jest.fn();
   const mockSelectEq = jest.fn();
   const mockSelect = jest.fn(() => ({ eq: mockSelectEq }));
   const mockFrom = jest.fn(() => ({
@@ -12,7 +19,7 @@ jest.mock('@/lib/supabase', () => {
 
   return {
     supabase: { from: mockFrom },
-    __mocks: { mockFrom, mockUpsert, mockDelete, mockDeleteEq, mockSelect, mockSelectEq },
+    __mocks: { mockFrom, mockUpsert, mockDelete, mockDeleteEq, mockSelect, mockSelectEq, mockIs },
   };
 });
 
@@ -24,7 +31,7 @@ import {
   saveSubscription,
 } from '@/lib/pushSubscriptions';
 
-const { mockFrom, mockUpsert, mockDeleteEq, mockSelectEq } =
+const { mockFrom, mockUpsert, mockDeleteEq, mockSelectEq, mockIs } =
   jest.requireMock('@/lib/supabase').__mocks;
 
 const VALID_SUBSCRIPTION_JSON = {
@@ -132,8 +139,9 @@ describe('removeSubscription', () => {
 });
 
 describe('listSubscriptionsForBusiness', () => {
-  it('restituisce le iscrizioni del business', async () => {
-    mockSelectEq.mockResolvedValue({
+  it('restituisce le iscrizioni del business, escludendo quelle dei clienti (phone_number non nullo)', async () => {
+    mockSelectEq.mockReturnValue({ is: mockIs });
+    mockIs.mockResolvedValue({
       data: [{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }],
       error: null,
     });
@@ -142,10 +150,15 @@ describe('listSubscriptionsForBusiness', () => {
 
     expect(result).toEqual([{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }]);
     expect(mockSelectEq).toHaveBeenCalledWith('business_id', 'biz-1');
+    // Bug reale corretto: senza questo filtro, le iscrizioni dei clienti
+    // (stesso business_id) finivano anche loro tra i destinatari delle
+    // notifiche riservate al professionista.
+    expect(mockIs).toHaveBeenCalledWith('phone_number', null);
   });
 
   it('restituisce un array vuoto se la query fallisce, senza esplodere', async () => {
-    mockSelectEq.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+    mockSelectEq.mockReturnValue({ is: mockIs });
+    mockIs.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
 
     const result = await listSubscriptionsForBusiness('biz-1');
 

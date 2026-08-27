@@ -1,4 +1,4 @@
-import { toDayKey } from './dateFormat';
+import { addDaysToDayKey, toDayKey, zonedTimeToUtcMillis } from './dateFormat';
 import {
   RECENT_APPOINTMENTS_COLUMNS,
   mapRecentAppointmentRow,
@@ -411,4 +411,69 @@ export function groupUpcomingAppointmentsByDay(
         .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
         .map((item) => ({ ...item, isDuplicate: isDuplicateWithin(item, upcoming) })),
     }));
+}
+
+export interface AppointmentForReminder {
+  id: string;
+  phoneNumber: string;
+  serviceName: string;
+  startTime: string;
+}
+
+/**
+ * Appuntamenti confermati di UN giorno specifico (nel fuso del salone)
+ * per cui non e' ancora stato mandato il promemoria push — per il cron
+ * del "giorno prima" (vedi app/api/cron/appointment-reminders).
+ * reminder_sent_at IS NULL nella query stessa (non filtrato lato
+ * applicazione): se il cron venisse invocato piu' volte nella stessa
+ * giornata, la seconda volta non ritroverebbe piu' gli appuntamenti gia'
+ * avvisati.
+ */
+export async function findAppointmentsNeedingReminder(
+  businessId: string,
+  dayKey: string,
+  timezone: string
+): Promise<AppointmentForReminder[]> {
+  // Confine [inizio, fine) del giorno, in UTC — stessa tecnica di
+  // todayRangeIso (lib/recentAppointments.ts): "00:00" del giorno dopo,
+  // mai "24:00" (non un vero orario di parete, meglio non fare
+  // affidamento su come i motori JS lo interpretano).
+  const startIso = new Date(zonedTimeToUtcMillis(dayKey, '00:00', timezone)).toISOString();
+  const endIso = new Date(
+    zonedTimeToUtcMillis(addDaysToDayKey(dayKey, 1), '00:00', timezone)
+  ).toISOString();
+
+  const { data, error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .select('id, phone_number, service_name, start_time')
+    .eq('business_id', businessId)
+    .eq('status', 'confirmed')
+    .is('reminder_sent_at', null)
+    .gte('start_time', startIso)
+    .lt('start_time', endIso);
+
+  if (error) {
+    console.error('Errore nel cercare gli appuntamenti da avvisare su Supabase:', error);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    phoneNumber: row.phone_number,
+    serviceName: row.service_name,
+    startTime: row.start_time,
+  }));
+}
+
+export async function markReminderSent(appointmentId: string): Promise<boolean> {
+  const { error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .update({ reminder_sent_at: new Date().toISOString() })
+    .eq('id', appointmentId);
+
+  if (error) {
+    console.error("Errore nel segnare il promemoria come inviato su Supabase:", error);
+    return false;
+  }
+  return true;
 }

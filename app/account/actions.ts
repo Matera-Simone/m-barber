@@ -20,6 +20,7 @@ import {
 } from '@/lib/clientSession';
 import { formatLocalDateTime } from '@/lib/dateFormat';
 import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
+import { parsePushSubscriptionJson, removeSubscription, saveSubscription } from '@/lib/pushSubscriptions';
 import { clientAuthFormSchema, clientRegisterFormSchema } from '@/lib/schemas';
 import { notifyOwnerPush } from '@/lib/webPush';
 
@@ -263,5 +264,47 @@ export async function deleteClientAccountAction(): Promise<ActionResult> {
     url: '/',
   });
 
+  return { success: true };
+}
+
+// Stessa tabella push_subscriptions gia' usata per il professionista
+// (app/actions.ts), distinta solo dal numero di telefono salvato sulla
+// riga: qui viene sempre da requireClientPhone (la sessione verificata),
+// mai da un parametro passato dal client — stesso principio di sicurezza
+// gia' applicato al resto di questo file (un cliente autenticato agisce
+// solo a nome proprio).
+export async function subscribeClientToPushAction(subscriptionJson: unknown): Promise<ActionResult> {
+  const phone = await requireClientPhone();
+  if (!phone) {
+    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
+  }
+
+  const subscription = parsePushSubscriptionJson(subscriptionJson);
+  if (!subscription) {
+    return { success: false, error: 'Iscrizione non valida.' };
+  }
+
+  const business = await getBusiness();
+  if (!business) {
+    return { success: false, error: 'Configurazione del salone non trovata.' };
+  }
+
+  const ok = await saveSubscription(business.id, subscription, phone);
+  if (!ok) {
+    return { success: false, error: "Errore nel salvare l'iscrizione. Riprova." };
+  }
+  return { success: true };
+}
+
+export async function unsubscribeClientFromPushAction(endpoint: string): Promise<ActionResult> {
+  const phone = await requireClientPhone();
+  if (!phone) {
+    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
+  }
+
+  const ok = await removeSubscription(endpoint);
+  if (!ok) {
+    return { success: false, error: "Errore nel rimuovere l'iscrizione. Riprova." };
+  }
   return { success: true };
 }

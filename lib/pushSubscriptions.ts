@@ -26,10 +26,17 @@ export function parsePushSubscriptionJson(json: unknown): PushSubscriptionKeys |
  * Upsert su endpoint (unique): lo stesso dispositivo che si "ri-iscrive"
  * (es. dopo aver revocato e riconcesso il permesso) aggiorna la riga
  * esistente invece di duplicarla.
+ *
+ * phoneNumber e' null per un'iscrizione del professionista (dashboard
+ * admin), valorizzato per quella di un cliente (area /account) — stessa
+ * tabella per entrambe, distinta solo da questo campo: notifyOwnerPush
+ * continua a leggere per business_id (a prescindere da chi si e'
+ * iscritto), notifyClientPush filtra invece per questo numero.
  */
 export async function saveSubscription(
   businessId: string,
-  subscription: PushSubscriptionKeys
+  subscription: PushSubscriptionKeys,
+  phoneNumber: string | null = null
 ): Promise<boolean> {
   const { error } = await supabase.from(PUSH_SUBSCRIPTIONS_TABLE).upsert(
     {
@@ -37,6 +44,7 @@ export async function saveSubscription(
       endpoint: subscription.endpoint,
       p256dh: subscription.p256dh,
       auth: subscription.auth,
+      phone_number: phoneNumber,
     },
     { onConflict: 'endpoint' }
   );
@@ -74,6 +82,23 @@ export async function listSubscriptionsForBusiness(
 
   if (error) {
     console.error('Errore nel caricare le iscrizioni push da Supabase:', error);
+    return [];
+  }
+  return data ?? [];
+}
+
+// Tutti i dispositivi su cui QUESTO cliente ha attivato le notifiche
+// (puo' averne piu' di uno — telefono e tablet, per esempio): usata dal
+// promemoria del giorno prima, mai per l'invio al professionista (quello
+// resta su listSubscriptionsForBusiness, phone_number sempre null li').
+export async function listSubscriptionsForPhone(phoneNumber: string): Promise<StoredPushSubscription[]> {
+  const { data, error } = await supabase
+    .from(PUSH_SUBSCRIPTIONS_TABLE)
+    .select('endpoint, p256dh, auth')
+    .eq('phone_number', phoneNumber);
+
+  if (error) {
+    console.error('Errore nel caricare le iscrizioni push del cliente da Supabase:', error);
     return [];
   }
   return data ?? [];

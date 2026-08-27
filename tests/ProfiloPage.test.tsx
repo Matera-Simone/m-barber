@@ -21,8 +21,12 @@ jest.mock('@/lib/clients', () => ({
 }));
 
 const mockLogoutClientAction = jest.fn();
+const mockSubscribeClientToPushAction = jest.fn();
+const mockUnsubscribeClientFromPushAction = jest.fn();
 jest.mock('@/app/account/actions', () => ({
   logoutClientAction: (...args: unknown[]) => mockLogoutClientAction(...args),
+  subscribeClientToPushAction: (...args: unknown[]) => mockSubscribeClientToPushAction(...args),
+  unsubscribeClientFromPushAction: (...args: unknown[]) => mockUnsubscribeClientFromPushAction(...args),
 }));
 
 const mockRedirect = jest.fn();
@@ -46,6 +50,16 @@ jest.mock('@/app/components/AccountShell', () => ({
 jest.mock('@/app/components/DeleteAccountButton', () => ({
   __esModule: true,
   default: () => <button type="button">Elimina il mio account</button>,
+}));
+
+// PushNotificationToggle ha i suoi test dedicati (tests/PushNotificationToggle.test.tsx):
+// qui basta un doppio che mostri quali action ha ricevuto, cosi' questi
+// test restano concentrati sul contenuto della pagina profilo.
+jest.mock('@/app/components/PushNotificationToggle', () => ({
+  __esModule: true,
+  default: ({ subscribeAction, unsubscribeAction }: { subscribeAction: unknown; unsubscribeAction: unknown }) => (
+    <div data-testid="push-toggle" data-has-actions={Boolean(subscribeAction && unsubscribeAction)} />
+  ),
 }));
 
 import ProfiloPage from '@/app/account/profilo/page';
@@ -94,5 +108,17 @@ describe('ProfiloPage', () => {
     const exitButton = screen.getByRole('button', { name: 'Esci' });
     expect(exitButton).toHaveAttribute('type', 'submit');
     expect(exitButton.closest('form')).not.toBeNull();
+  });
+
+  it('mostra la sezione Notifiche, passando le Server Action del cliente (non quelle admin)', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetClientName.mockResolvedValue('Simone Matera');
+
+    render(await ProfiloPage());
+
+    expect(screen.getByText('Notifiche')).toBeInTheDocument();
+    const toggle = screen.getByTestId('push-toggle');
+    expect(toggle).toHaveAttribute('data-has-actions', 'true');
   });
 });

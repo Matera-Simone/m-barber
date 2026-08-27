@@ -7,6 +7,7 @@ import { getBusiness, updateGoogleTokenCache } from '@/lib/businesses';
 import { buildCalendarClient, getGoogleCalendarUrl } from '@/lib/calendar';
 import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { getSystemStatus } from '@/lib/systemStatus';
+import { subscribeToPushAction, unsubscribeFromPushAction } from './actions';
 import AdminShell from './components/AdminShell';
 import BusinessLoadError from './components/BusinessLoadError';
 import DuplicateWarning from './components/DuplicateWarning';
@@ -103,7 +104,10 @@ export default async function Home() {
             >
               Apri Google Calendar →
             </a>
-            <PushNotificationToggle />
+            <PushNotificationToggle
+              subscribeAction={subscribeToPushAction}
+              unsubscribeAction={unsubscribeFromPushAction}
+            />
             <DuplicateWarning
               count={duplicateDayKeys.length}
               dayKeys={duplicateDayKeys}

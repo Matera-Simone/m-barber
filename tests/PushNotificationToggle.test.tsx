@@ -5,14 +5,14 @@ import '@testing-library/jest-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import PushNotificationToggle from '@/app/components/PushNotificationToggle';
+
+// Il componente e' ora condiviso tra dashboard admin e area cliente
+// (vedi il commento in cima al file sorgente): riceve le Server Action
+// come prop invece di importarle direttamente, cosi' questi test restano
+// validi a prescindere da quale delle due lo usa davvero.
 const mockSubscribeToPushAction = jest.fn();
 const mockUnsubscribeFromPushAction = jest.fn();
-jest.mock('@/app/actions', () => ({
-  subscribeToPushAction: (...args: unknown[]) => mockSubscribeToPushAction(...args),
-  unsubscribeFromPushAction: (...args: unknown[]) => mockUnsubscribeFromPushAction(...args),
-}));
-
-import PushNotificationToggle from '@/app/components/PushNotificationToggle';
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -74,7 +74,7 @@ describe('PushNotificationToggle', () => {
     Object.defineProperty(window.navigator, 'serviceWorker', { value: undefined, configurable: true });
     Object.defineProperty(window, 'PushManager', { value: undefined, configurable: true });
 
-    const { container } = render(<PushNotificationToggle />);
+    const { container } = render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
 
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
@@ -83,7 +83,7 @@ describe('PushNotificationToggle', () => {
     installServiceWorkerMocks();
     installNotificationMock('denied');
 
-    render(<PushNotificationToggle />);
+    render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
 
     expect(await screen.findByText(/bloccate dal browser/i)).toBeInTheDocument();
   });
@@ -92,7 +92,7 @@ describe('PushNotificationToggle', () => {
     installServiceWorkerMocks();
     installNotificationMock('default');
 
-    render(<PushNotificationToggle />);
+    render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
 
     expect(await screen.findByRole('button', { name: /attiva notifiche/i })).toBeInTheDocument();
   });
@@ -101,7 +101,7 @@ describe('PushNotificationToggle', () => {
     installServiceWorkerMocks({ existingSubscriptionEndpoint: 'https://push.example.com/old' });
     installNotificationMock('granted');
 
-    render(<PushNotificationToggle />);
+    render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
 
     expect(await screen.findByText(/notifiche attive/i)).toBeInTheDocument();
   });
@@ -119,7 +119,7 @@ describe('PushNotificationToggle', () => {
     const { mockRequestPermission } = installNotificationMock('granted');
     mockSubscribeToPushAction.mockResolvedValue({ success: true });
 
-    render(<PushNotificationToggle />);
+    render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
 
     await waitFor(() => expect(screen.getByText(/notifiche attive/i)).toBeInTheDocument());
     expect(mockRequestPermission).toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe('PushNotificationToggle', () => {
     mockSubscribeToPushAction.mockResolvedValue({ success: true });
     const user = userEvent.setup();
 
-    render(<PushNotificationToggle />);
+    render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
     await user.click(await screen.findByRole('button', { name: /attiva notifiche/i }));
 
     await waitFor(() => expect(screen.getByText(/notifiche attive/i)).toBeInTheDocument());
@@ -156,7 +156,7 @@ describe('PushNotificationToggle', () => {
     mockSubscribeToPushAction.mockResolvedValue({ success: false, error: 'Iscrizione non valida.' });
     const user = userEvent.setup();
 
-    render(<PushNotificationToggle />);
+    render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
     await user.click(await screen.findByRole('button', { name: /attiva notifiche/i }));
 
     expect(await screen.findByText('Iscrizione non valida.')).toBeInTheDocument();
@@ -171,7 +171,7 @@ describe('PushNotificationToggle', () => {
     mockUnsubscribeFromPushAction.mockResolvedValue({ success: true });
     const user = userEvent.setup();
 
-    render(<PushNotificationToggle />);
+    render(<PushNotificationToggle subscribeAction={mockSubscribeToPushAction} unsubscribeAction={mockUnsubscribeFromPushAction} />);
     await user.click(await screen.findByRole('button', { name: /disattiva/i }));
 
     await waitFor(() =>

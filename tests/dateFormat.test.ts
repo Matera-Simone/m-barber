@@ -1,4 +1,5 @@
 import {
+  addDaysToDayKey,
   formatDateList,
   formatDayHeader,
   formatLocalDateTime,
@@ -28,6 +29,24 @@ describe('toDayKey', () => {
     const evening = new Date('2026-06-01T20:00:00Z');
 
     expect(toDayKey(morning, TIMEZONE)).toBe(toDayKey(evening, TIMEZONE));
+  });
+});
+
+describe('addDaysToDayKey', () => {
+  it('avanza di N giorni restando nello stesso mese', () => {
+    expect(addDaysToDayKey('2026-08-13', 1)).toBe('2026-08-14');
+  });
+
+  it('torna indietro di N giorni con un delta negativo', () => {
+    expect(addDaysToDayKey('2026-08-13', -1)).toBe('2026-08-12');
+  });
+
+  it('gestisce il cambio mese in avanti', () => {
+    expect(addDaysToDayKey('2026-08-31', 1)).toBe('2026-09-01');
+  });
+
+  it('gestisce il cambio anno', () => {
+    expect(addDaysToDayKey('2026-12-31', 1)).toBe('2027-01-01');
   });
 });
 

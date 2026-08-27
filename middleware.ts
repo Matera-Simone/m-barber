@@ -40,6 +40,10 @@ import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from './lib/clientSes
 // incluso chi non ha mai fatto login (un cliente potenziale, il
 // revisore dello store), non solo dal professionista o da un cliente
 // gia' registrato.
+// /api/cron/appointment-reminders: chiamato da Vercel Cron, non da un
+// professionista con sessione — protetto dal proprio controllo
+// Authorization: Bearer CRON_SECRET (vedi il route handler), non dal
+// login qui.
 const PUBLIC_PATHS = [
   '/login',
   '/api/whatsapp/webhook',
@@ -52,6 +56,7 @@ const PUBLIC_PATHS = [
   '/sw.js',
   '/.well-known/assetlinks.json',
   '/screenshots',
+  '/api/cron/appointment-reminders',
 ];
 
 function isPublicPath(pathname: string): boolean {

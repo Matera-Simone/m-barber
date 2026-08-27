@@ -107,9 +107,24 @@ function pickIllustration(name: string): IllustrationResult {
 export default function ServiceIllustration({
   name,
   className,
+  sizes,
 }: {
   name: string;
   className?: string;
+  // Larghezza (in px CSS) da comunicare a next/image per scegliere la
+  // variante giusta nello srcset — di default 200, sufficiente per le
+  // piccole icone (badge da 40-56px in Home/conferma prenotazione). Bug
+  // reale corretto: con questo default le card grandi del flusso di
+  // prenotazione (~160-180px) risultavano sgranate — non perche' il file
+  // fosse a bassa risoluzione, ma perche' queste illustrazioni sono tutte
+  // panoramiche (~16:9) mentre il contenitore e' un quadrato: next/image
+  // scala in base alla LARGHEZZA richiesta, ma object-cover ritaglia in
+  // base all'ALTEZZA (il lato piu' corto) — un file ridimensionato a 640px
+  // di larghezza e' alto solo ~340px, che il browser deve poi ri-ingrandire
+  // via CSS per coprire un riquadro quadrato più alto di quello. Le card
+  // grandi passano quindi un valore piu' alto (vedi BookingFlow.tsx) per
+  // richiedere una variante con margine sufficiente anche sull'altezza.
+  sizes?: string;
 }) {
   const result = pickIllustration(name);
 
@@ -124,10 +139,8 @@ export default function ServiceIllustration({
         // mostra e' larga ~160px — bastava a spiegare il caricamento
         // lento segnalato dal telefono. next/image lo ridimensiona e
         // comprime sul serio (Vercel in produzione, la cache locale di
-        // Next in sviluppo), servendo un file molto piu' piccolo. sizes
-        // fisso (non legato al viewport): questa card resta sempre
-        // dentro un contenitore max-w-sm, non cresce mai oltre.
-        sizes="200px"
+        // Next in sviluppo), servendo un file molto piu' piccolo.
+        sizes={sizes ?? '200px'}
         data-service-icon={result.key}
         className={className ?? 'object-cover'}
       />

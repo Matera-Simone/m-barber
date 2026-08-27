@@ -6,9 +6,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const mockGetDayAvailabilityAction = jest.fn();
+const mockGetMonthAvailabilityAction = jest.fn();
 const mockConfirmBookingAction = jest.fn();
 jest.mock('@/app/account/prenota/actions', () => ({
   getDayAvailabilityAction: (...args: unknown[]) => mockGetDayAvailabilityAction(...args),
+  getMonthAvailabilityAction: (...args: unknown[]) => mockGetMonthAvailabilityAction(...args),
   confirmBookingAction: (...args: unknown[]) => mockConfirmBookingAction(...args),
 }));
 
@@ -33,6 +35,11 @@ beforeEach(() => {
     hasAvailability: true,
     freeSlots: ['2026-08-13T09:00:00.000Z', '2026-08-13T09:30:00.000Z'],
   });
+  // Default: nessun dato di disponibilita' mensile ancora arrivato — la
+  // griglia ricade sulla sola stima client-side (passato/chiusura fissa),
+  // esattamente il comportamento gia' testato altrove in questo file. I
+  // test dedicati al pre-caricamento del mese sovrascrivono questo mock.
+  mockGetMonthAvailabilityAction.mockResolvedValue({ success: false, error: 'irrilevante nei test di default' });
   mockConfirmBookingAction.mockResolvedValue({
     success: true,
     service: 'Taglio',
@@ -179,6 +186,27 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     expect(await screen.findByText(/nessun orario libero/i)).toBeInTheDocument();
   });
 
+  it('un giorno scoperto senza slot liberi diventa non ripetibile nel calendario, senza nuove richieste', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValueOnce({
+      success: true,
+      hasAvailability: false,
+      freeSlots: [],
+    });
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText(/nessun orario libero/i);
+
+    // Lo stesso giorno appena scoperto vuoto (2026-08-13, gia' selezionato)
+    // e' ora disabilitato nella griglia — nessuna richiesta in piu' e'
+    // stata fatta per saperlo, solo il risultato della selezione stessa.
+    const dayButton = screen.getByRole('button', { name: 'Giovedì 13 agosto — nessun orario libero' });
+    expect(dayButton).toBeDisabled();
+    // Distinguibile anche senza colore: bordo, non riempimento pieno come
+    // un giorno selezionato con disponibilita' reale.
+    expect(dayButton.className).toContain('border-2');
+    expect(mockGetDayAvailabilityAction).toHaveBeenCalledTimes(1);
+  });
+
   it('mostra l-errore se il caricamento degli slot fallisce', async () => {
     mockGetDayAvailabilityAction.mockResolvedValue({
       success: false,
@@ -190,46 +218,162 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     expect(await screen.findByText('Configurazione del salone non disponibile al momento.')).toBeInTheDocument();
   });
 
-  it('il tasto "giorno precedente" e disabilitato sul giorno iniziale', async () => {
+  it('mostra il calendario mensile del giorno iniziale, con il giorno selezionato evidenziato', async () => {
     const user = userEvent.setup();
     await goToDayScreen(user);
     await screen.findByText('11:00');
 
-    expect(screen.getByLabelText('Giorno precedente')).toBeDisabled();
+    expect(screen.getByText('Agosto 2026')).toBeInTheDocument();
+    // 2026-08-13 (giorno iniziale) e' selezionato: aria-pressed true.
+    const selectedDay = screen.getByRole('button', { name: 'Giovedì 13 agosto' });
+    expect(selectedDay).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('la striscia dei giorni permette di selezionare direttamente un giorno diverso, senza usare le frecce', async () => {
+  it('il tasto "mese precedente" e disabilitato quando il calendario mostra il mese corrente', async () => {
     const user = userEvent.setup();
     await goToDayScreen(user);
     await screen.findByText('11:00');
 
-    // 2026-08-13 e' il giorno iniziale: "14" e' il chip del giorno
-    // successivo nella striscia (nessun giorno chiuso in mezzo, closedWeekdays=[1,7]).
-    await user.click(screen.getByText('14'));
+    expect(screen.getByLabelText('Mese precedente')).toBeDisabled();
+  });
+
+  it('chiama getMonthAvailabilityAction col servizio, il mese mostrato e il giorno iniziale', async () => {
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    await waitFor(() =>
+      expect(mockGetMonthAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-08', '2026-08-13')
+    );
+  });
+
+  it('bug corretto: durante il caricamento della disponibilita mensile nessun giorno e cliccabile (mai un lampeggio disponibile→disattivato)', async () => {
+    let resolveMonth: (value: { success: true; availableDayKeys: string[] }) => void = () => {};
+    mockGetMonthAvailabilityAction.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMonth = resolve;
+      })
+    );
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    // 2026-08-15 non e' ne passato ne di chiusura fissa (closedWeekdays=[1,7],
+    // sabato e' aperto): con la vecchia logica sarebbe gia' stato
+    // cliccabile qui, prima ancora di sapere la vera disponibilita'.
+    expect(screen.getByRole('button', { name: 'Sabato 15 agosto' })).toBeDisabled();
+
+    resolveMonth({ success: true, availableDayKeys: ['2026-08-13', '2026-08-15'] });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Sabato 15 agosto' })).toBeEnabled()
+    );
+  });
+
+  it('un giorno assente dalla disponibilita mensile e disattivato PRIMA di poterci cliccare, senza bisogno di selezionarlo', async () => {
+    mockGetMonthAvailabilityAction.mockResolvedValue({
+      success: true,
+      // 2026-08-14 non e' nell-elenco: nessuno slot libero quel giorno.
+      availableDayKeys: ['2026-08-13', '2026-08-15'],
+    });
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    const emptyDay = await screen.findByRole('button', { name: 'Venerdì 14 agosto — nessun orario libero' });
+    expect(emptyDay).toBeDisabled();
+    // Nessuna richiesta e' stata fatta per QUEL giorno specifico: lo si
+    // sapeva gia' dalla disponibilita' mensile.
+    expect(mockGetDayAvailabilityAction).not.toHaveBeenCalledWith('svc-taglio', '2026-08-14');
+  });
+
+  it('un giorno presente nella disponibilita mensile resta cliccabile', async () => {
+    mockGetMonthAvailabilityAction.mockResolvedValue({
+      success: true,
+      availableDayKeys: ['2026-08-13', '2026-08-15'],
+    });
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    const availableDay = await screen.findByRole('button', { name: 'Sabato 15 agosto' });
+    expect(availableDay).toBeEnabled();
+  });
+
+  it('cambiare mese richiama getMonthAvailabilityAction per il nuovo mese', async () => {
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    await user.click(screen.getByLabelText('Mese successivo'));
+
+    await waitFor(() =>
+      expect(mockGetMonthAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-09', '2026-08-13')
+    );
+  });
+
+  it('un tap su un giorno diverso del calendario aggiorna gli orari mostrati, senza usare le frecce di navigazione', async () => {
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    await user.click(screen.getByRole('button', { name: 'Venerdì 14 agosto' }));
 
     await waitFor(() =>
       expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-08-14')
     );
   });
 
-  it('bug da prevenire: la navigazione "giorno successivo" salta i giorni di chiusura fissa del salone', async () => {
-    // 2026-08-13 e' un giovedi; closedWeekdays=[2] chiude il martedi
-    // (2026-08-11 nel giro successivo) — qui verifichiamo lo stesso
-    // meccanismo partendo da un lunedi (2026-08-10) con il martedi
-    // (2026-08-11) chiuso: avanti deve saltare direttamente al mercoledi
-    // (2026-08-12), non fermarsi sul giorno chiuso.
+  it('un giorno di chiusura fissa del salone e disabilitato e non cliccabile nel calendario', async () => {
+    // closedWeekdays=[1,7]: 2026-08-17 e' un lunedi, quindi chiuso.
     const user = userEvent.setup();
-    render(<BookingFlow {...DEFAULT_PROPS} initialDayKey="2026-08-10" closedWeekdays={[2]} />);
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    expect(screen.getByRole('button', { name: 'Lunedì 17 agosto' })).toBeDisabled();
+  });
+
+  it('un giorno passato e disabilitato e non cliccabile nel calendario', async () => {
+    // 2026-08-01 e' prima del giorno iniziale (2026-08-13), quindi passato.
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    expect(screen.getByRole('button', { name: 'Sabato 1 agosto' })).toBeDisabled();
+  });
+
+  it('cambiare mese non modifica il giorno gia selezionato ne gli orari mostrati', async () => {
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    await user.click(screen.getByLabelText('Mese successivo'));
+
+    expect(screen.getByText('Settembre 2026')).toBeInTheDocument();
+    // Nessuna nuova chiamata: il giorno selezionato (e i suoi orari) resta 2026-08-13.
+    expect(mockGetDayAvailabilityAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('11:00')).toBeInTheDocument();
+  });
+
+  it('caso esplicito richiesto: si puo raggiungere il 20 dicembre navigando direttamente al mese, senza scorrere giorno per giorno', async () => {
+    const user = userEvent.setup();
+    render(<BookingFlow {...DEFAULT_PROPS} closedWeekdays={[]} />);
     await user.click(screen.getByText('Taglio'));
     await user.click(screen.getByRole('button', { name: 'Avanti →' }));
-    await waitFor(() =>
-      expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-08-10')
-    );
+    await screen.findByText('11:00');
 
-    await user.click(screen.getByLabelText('Giorno successivo'));
+    // Agosto -> Settembre -> Ottobre -> Novembre -> Dicembre: solo 4 tap
+    // sulla freccia mese, mai uno scorrimento giorno per giorno.
+    const nextMonth = screen.getByLabelText('Mese successivo');
+    for (let i = 0; i < 4; i += 1) {
+      await user.click(nextMonth);
+    }
+    expect(screen.getByText('Dicembre 2026')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Domenica 20 dicembre' }));
 
     await waitFor(() =>
-      expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-08-12')
+      expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-12-20')
     );
   });
 });

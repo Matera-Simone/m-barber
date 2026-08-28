@@ -477,3 +477,55 @@ export async function markReminderSent(appointmentId: string): Promise<boolean> 
   }
   return true;
 }
+
+// Finestra di 20 minuti (50-70 minuti prima dell'inizio), non un singolo
+// istante "esattamente un'ora prima": questo cron gira ogni ~10 minuti (vedi
+// app/api/cron/appointment-hour-reminder), quindi la finestra deve essere
+// piu' larga dell'intervallo tra due esecuzioni per non lasciar scappare un
+// appuntamento tra un giro e l'altro. hour_reminder_sent_at IS NULL nella
+// query stessa evita un doppio invio se due esecuzioni si sovrappongono sullo
+// stesso appuntamento.
+const HOUR_REMINDER_WINDOW_START_MINUTES = 50;
+const HOUR_REMINDER_WINDOW_END_MINUTES = 70;
+
+export async function findAppointmentsNeedingHourReminder(
+  businessId: string,
+  now: Date
+): Promise<AppointmentForReminder[]> {
+  const windowStart = new Date(now.getTime() + HOUR_REMINDER_WINDOW_START_MINUTES * 60_000).toISOString();
+  const windowEnd = new Date(now.getTime() + HOUR_REMINDER_WINDOW_END_MINUTES * 60_000).toISOString();
+
+  const { data, error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .select('id, phone_number, service_name, start_time')
+    .eq('business_id', businessId)
+    .eq('status', 'confirmed')
+    .is('hour_reminder_sent_at', null)
+    .gte('start_time', windowStart)
+    .lte('start_time', windowEnd);
+
+  if (error) {
+    console.error("Errore nel cercare gli appuntamenti da avvisare (un'ora prima) su Supabase:", error);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    phoneNumber: row.phone_number,
+    serviceName: row.service_name,
+    startTime: row.start_time,
+  }));
+}
+
+export async function markHourReminderSent(appointmentId: string): Promise<boolean> {
+  const { error } = await supabase
+    .from(APPOINTMENTS_TABLE)
+    .update({ hour_reminder_sent_at: new Date().toISOString() })
+    .eq('id', appointmentId);
+
+  if (error) {
+    console.error("Errore nel segnare il promemoria (un'ora prima) come inviato su Supabase:", error);
+    return false;
+  }
+  return true;
+}

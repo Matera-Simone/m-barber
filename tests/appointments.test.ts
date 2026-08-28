@@ -19,6 +19,12 @@ jest.mock('@/lib/supabase', () => {
   const mockLtReminder = jest.fn();
   const mockGteReminder = jest.fn(() => ({ lt: mockLtReminder }));
   const mockIs = jest.fn(() => ({ gte: mockGteReminder }));
+  // findAppointmentsNeedingHourReminder incatena .is() (stesso mock di sopra,
+  // sovrascritto nei suoi test) poi .gte().lte() — .lte() come resolver
+  // terminale, non .lt(): percorso distinto da quello del promemoria del
+  // giorno prima (finestra [start,end] inclusiva, non [start,end) esclusiva).
+  const mockLteHour = jest.fn();
+  const mockGteHour = jest.fn(() => ({ lte: mockLteHour }));
   // findActiveAppointments incatena .gt() prima di .order(); listConfirmedAppointments
   // chiama .order() direttamente dopo il secondo .eq() — stesso mockOrder, due percorsi
   // diversi a valle.
@@ -73,6 +79,8 @@ jest.mock('@/lib/supabase', () => {
       mockIs,
       mockGteReminder,
       mockLtReminder,
+      mockGteHour,
+      mockLteHour,
     },
   };
 });
@@ -80,6 +88,7 @@ jest.mock('@/lib/supabase', () => {
 import {
   cancelAppointmentRecord,
   deleteAppointmentsForPhone,
+  findAppointmentsNeedingHourReminder,
   findAppointmentsNeedingReminder,
   findPastAppointments,
   findUniqueActiveAppointment,
@@ -88,6 +97,7 @@ import {
   insertAppointment,
   listConfirmedAppointments,
   listTodayAppointments,
+  markHourReminderSent,
   markReminderSent,
   updateAppointmentTime,
 } from '@/lib/appointments';
@@ -114,6 +124,8 @@ const {
   mockIs,
   mockGteReminder,
   mockLtReminder,
+  mockGteHour,
+  mockLteHour,
 } = jest.requireMock('@/lib/supabase').__mocks;
 
 describe('insertAppointment', () => {
@@ -719,6 +731,92 @@ describe('markReminderSent', () => {
     mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
 
     const saved = await markReminderSent('appt-1');
+
+    expect(saved).toBe(false);
+  });
+});
+
+describe('findAppointmentsNeedingHourReminder', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('filtra per salone, confermati, senza promemoria orario gia mandato, e mappa il risultato', async () => {
+    mockIs.mockReturnValue({ gte: mockGteHour });
+    mockLteHour.mockResolvedValue({
+      data: [
+        {
+          id: 'appt-1',
+          phone_number: '391234567890',
+          service_name: 'Taglio',
+          start_time: '2026-08-28T10:00:00+02:00',
+        },
+      ],
+      error: null,
+    });
+
+    const now = new Date('2026-08-28T09:00:00.000Z');
+    const result = await findAppointmentsNeedingHourReminder('biz-1', now);
+
+    expect(mockFrom).toHaveBeenCalledWith('appointments');
+    expect(mockEqPhone).toHaveBeenCalledWith('business_id', 'biz-1');
+    expect(mockEqStatus).toHaveBeenCalledWith('status', 'confirmed');
+    expect(mockIs).toHaveBeenCalledWith('hour_reminder_sent_at', null);
+    expect(mockGteHour).toHaveBeenCalledWith('start_time', expect.any(String));
+    expect(mockLteHour).toHaveBeenCalledWith('start_time', expect.any(String));
+    expect(result).toEqual([
+      {
+        id: 'appt-1',
+        phoneNumber: '391234567890',
+        serviceName: 'Taglio',
+        startTime: '2026-08-28T10:00:00+02:00',
+      },
+    ]);
+  });
+
+  it('la finestra e di 20 minuti, da 50 a 70 minuti da adesso', async () => {
+    mockIs.mockReturnValue({ gte: mockGteHour });
+    mockLteHour.mockResolvedValue({ data: [], error: null });
+
+    const now = new Date('2026-08-28T09:00:00.000Z');
+    await findAppointmentsNeedingHourReminder('biz-1', now);
+
+    const windowStart = mockGteHour.mock.calls[0][1];
+    const windowEnd = mockLteHour.mock.calls[0][1];
+
+    expect(new Date(windowStart).getTime() - now.getTime()).toBe(50 * 60 * 1000);
+    expect(new Date(windowEnd).getTime() - now.getTime()).toBe(70 * 60 * 1000);
+  });
+
+  it('restituisce un array vuoto (non esplode) se la query fallisce', async () => {
+    mockIs.mockReturnValue({ gte: mockGteHour });
+    mockLteHour.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await findAppointmentsNeedingHourReminder('biz-1', new Date('2026-08-28T09:00:00.000Z'));
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('markHourReminderSent', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('imposta hour_reminder_sent_at per la riga corretta e restituisce true', async () => {
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const saved = await markHourReminderSent('appt-1');
+
+    expect(saved).toBe(true);
+    expect(mockUpdate).toHaveBeenCalledWith({ hour_reminder_sent_at: expect.any(String) });
+    expect(mockUpdateEq).toHaveBeenCalledWith('id', 'appt-1');
+  });
+
+  it('non esplode se l-aggiornamento fallisce, lo logga e restituisce false', async () => {
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const saved = await markHourReminderSent('appt-1');
 
     expect(saved).toBe(false);
   });

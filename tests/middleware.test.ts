@@ -117,6 +117,28 @@ describe('middleware', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('bug reale corretto (incidente 28/08/2026): i percorsi statici pubblici saltano del tutto Supabase, mai una dipendenza da getUser', async () => {
+    const res = await middleware(makeRequest('/icon-192.png'));
+
+    expect(res.headers.get('location')).toBeNull();
+    expect(mockCreateServerClient).not.toHaveBeenCalled();
+    expect(mockGetUser).not.toHaveBeenCalled();
+  });
+
+  it('bug reale corretto (incidente 28/08/2026): se Supabase non risponde in tempo, tratta come non autenticato invece di restare appeso', async () => {
+    jest.useFakeTimers();
+    // Mai risolta ne' rifiutata: simula esattamente il blocco reale (una
+    // richiesta a Supabase che non torna mai), non un errore esplicito.
+    mockGetUser.mockReturnValue(new Promise(() => {}));
+
+    const resultPromise = middleware(makeRequest('/'));
+    await jest.advanceTimersByTimeAsync(8000);
+    const res = await resultPromise;
+
+    expect(res.headers.get('location')).toBe('http://localhost:3000/login');
+    jest.useRealTimers();
+  });
+
   it('lascia passare un percorso protetto se autenticato', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
 

@@ -65,6 +65,52 @@ function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
+// Incidente reale del 28/08/2026: supabase.auth.getUser() e' rimasta
+// appesa (rete lenta/instabile verso Supabase, non un bug nel nostro
+// codice) fino al limite massimo di un Edge Middleware su Vercel (25s),
+// facendo scattare un 504 MIDDLEWARE_INVOCATION_TIMEOUT — sito
+// interamente irraggiungibile per il professionista, incluse le immagini
+// dei servizi (/_next/image passa anch'essa da qui). Due mitigazioni,
+// nessuna delle due elimina la dipendenza da Supabase per l'accesso
+// autenticato vero e proprio, ma limitano il danno:
+//
+// 1. I percorsi qui sotto (tutti i PUBLIC_PATHS tranne /login) non hanno
+//    mai bisogno di sapere chi e' l'utente — /login invece si', per il
+//    redirect verso "/" quando gia' autenticato (vedi sotto) — quindi
+//    saltano del tutto la chiamata a Supabase: un blip di rete non li
+//    tocca piu'.
+// 2. Per /login e per i percorsi protetti, dove la chiamata resta
+//    necessaria, getUserWithTimeout impone un limite di 8 secondi (ben
+//    sotto i 25s del kill duro di Vercel): se Supabase non risponde in
+//    tempo, si procede come "non autenticato" — fallire verso il login
+//    e' la scelta sicura, mai il contrario — invece di un 504 che spegne
+//    l'intero sito.
+const STATIC_PUBLIC_PATHS = PUBLIC_PATHS.filter((path) => path !== '/login');
+
+function isStaticPublicPath(pathname: string): boolean {
+  return STATIC_PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
+const AUTH_CHECK_TIMEOUT_MS = 8000;
+
+async function getUserWithTimeout(
+  supabase: ReturnType<typeof createServerClient>,
+  timeoutMs: number
+) {
+  // clearTimeout nel finally: senza, il timer resterebbe pianificato anche
+  // quando getUser() risponde subito (il caso normale), un handle inutile
+  // tenuto vivo fino allo scadere degli 8 secondi per ogni singola richiesta.
+  let timeoutId: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<{ data: { user: null } }>((resolve) => {
+    timeoutId = setTimeout(() => resolve({ data: { user: null } }), timeoutMs);
+  });
+  try {
+    return await Promise.race([supabase.auth.getUser(), timeout]);
+  } finally {
+    clearTimeout(timeoutId!);
+  }
+}
+
 // Area cliente (/account): autenticazione minimale distinta (lib/clientSession.ts,
 // cookie client_session), non Supabase Auth — deliberatamente non
 // riusa/tocca nulla della sessione admin sotto. Un cliente loggato non
@@ -119,6 +165,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  if (isStaticPublicPath(pathname)) {
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -143,10 +193,11 @@ export async function middleware(request: NextRequest) {
   // getUser() (non getSession()) verifica il token con Supabase invece di
   // fidarsi del solo cookie locale: e' la chiamata che Supabase stessa
   // raccomanda in un middleware, dove un cookie manomesso non deve bastare
-  // a farsi passare per autenticati.
+  // a farsi passare per autenticati. getUserWithTimeout (non la chiamata
+  // diretta): vedi il commento sopra STATIC_PUBLIC_PATHS.
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await getUserWithTimeout(supabase, AUTH_CHECK_TIMEOUT_MS);
 
   if (!user && !isPublicPath(request.nextUrl.pathname)) {
     return NextResponse.redirect(new URL('/login', request.url));

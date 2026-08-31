@@ -18,7 +18,14 @@ export const maxDuration = 30;
 // "tra un'ora". Autenticato allo stesso modo del cron giornaliero: header
 // "Authorization: Bearer $CRON_SECRET" (stessa variabile d'ambiente, riusata
 // per entrambi i cron).
-export async function GET(req: NextRequest) {
+//
+// POST, non GET: net.http_post (pg_net) chiama sempre con il metodo POST,
+// non configurabile diversamente — bug reale in produzione, corretto qui:
+// prima di questo fix la route esponeva solo GET e ogni chiamata di
+// Supabase riceveva un 405, quindi il promemoria non veniva mai
+// effettivamente eseguito nonostante il cron risultasse "programmato con
+// successo" lato Supabase.
+export async function POST(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Non autorizzato.' }, { status: 401 });

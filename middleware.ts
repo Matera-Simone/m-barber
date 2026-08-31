@@ -125,7 +125,12 @@ const CLIENT_AREA_PREFIX = '/account';
 // corretto: senza questa riga, la richiesta del manifest veniva
 // rediretta a /account/login (redirect, non un 404), impedendo
 // l'installazione della PWA proprio da quella pagina.
-const CLIENT_PUBLIC_PATHS = ['/account/login', '/account/registrati', '/account/manifest.webmanifest'];
+const CLIENT_PUBLIC_PATHS = [
+  '/account/login',
+  '/account/registrati',
+  '/account/recupera-password',
+  '/account/manifest.webmanifest',
+];
 // Sottoinsieme di CLIENT_PUBLIC_PATHS da cui rimandare via un cliente
 // GIA' loggato (login/registrati non hanno senso per chi ha gia' una
 // sessione). Il manifest resta deliberatamente escluso: bug reale
@@ -135,7 +140,11 @@ const CLIENT_PUBLIC_PATHS = ['/account/login', '/account/registrati', '/account/
 // perche' /account/manifest.webmanifest era incluso anche in questa
 // regola. Il caso piu' comune (un cliente gia' loggato che prova a
 // installare) e' esattamente quello che questa svista rompeva.
-const CLIENT_AUTHENTICATED_REDIRECT_PATHS = ['/account/login', '/account/registrati'];
+const CLIENT_AUTHENTICATED_REDIRECT_PATHS = [
+  '/account/login',
+  '/account/registrati',
+  '/account/recupera-password',
+];
 
 function isClientAreaPath(pathname: string): boolean {
   return pathname === CLIENT_AREA_PREFIX || pathname.startsWith(`${CLIENT_AREA_PREFIX}/`);

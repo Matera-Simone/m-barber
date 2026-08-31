@@ -7,15 +7,28 @@ import {
 } from '@/lib/schemas';
 
 describe('clientRegisterFormSchema', () => {
-  it('accetta nome, numero e password validi, normalizzando il numero', () => {
+  it('accetta nome, numero, email e password validi, normalizzando numero ed email', () => {
     const result = clientRegisterFormSchema.safeParse({
       name: 'Simone Matera',
       phone: '366 4571614',
+      email: 'Simone@Esempio.it',
       password: 'segreta123',
     });
 
     expect(result.success).toBe(true);
     expect(result.success && result.data.phone).toBe('393664571614');
+    expect(result.success && result.data.email).toBe('simone@esempio.it');
+  });
+
+  it('rifiuta un-email non valida', () => {
+    const result = clientRegisterFormSchema.safeParse({
+      name: 'Simone Matera',
+      phone: '3664571614',
+      email: 'non-una-email',
+      password: 'segreta123',
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it('rifiuta un nome vuoto o solo spazi', () => {

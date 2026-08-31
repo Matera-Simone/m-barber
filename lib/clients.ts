@@ -22,6 +22,25 @@ export async function getClientName(phoneNumber: string): Promise<string | null>
   return data?.name ?? null;
 }
 
+// null sia se il numero non ha ancora una riga, sia se non ha ancora
+// impostato un'email (i clienti registrati prima che diventasse
+// obbligatoria) — usata dal profilo per mostrare lo stato attuale e
+// decidere se offrire "aggiungi" o "aggiorna".
+export async function getClientEmail(phoneNumber: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from(CLIENTS_TABLE)
+    .select('email')
+    .eq('phone_number', phoneNumber)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Errore nel caricare l'email del cliente da Supabase:", error);
+    return null;
+  }
+
+  return data?.email ?? null;
+}
+
 export async function upsertClientName(phoneNumber: string, name: string): Promise<boolean> {
   const { error } = await supabase.from(CLIENTS_TABLE).upsert({
     phone_number: phoneNumber,
@@ -55,7 +74,8 @@ export type RegisterClientResult = { success: true } | { success: false; reason:
 export async function registerClient(
   phoneNumber: string,
   password: string,
-  name: string
+  name: string,
+  email: string
 ): Promise<RegisterClientResult> {
   const { data: existing, error: lookupError } = await supabase
     .from(CLIENTS_TABLE)
@@ -78,10 +98,16 @@ export async function registerClient(
     phone_number: phoneNumber,
     password_hash: passwordHash,
     name,
+    email,
     updated_at: new Date().toISOString(),
   });
 
   if (saveError) {
+    // 23505: vincolo UNIQUE su email violato — messaggio chiaro invece del
+    // generico, stesso principio del controllo sul numero sopra.
+    if (saveError.code === '23505') {
+      return { success: false, reason: 'Questa email è già in uso su un altro account.' };
+    }
     console.error('Errore nel salvare la password del cliente su Supabase:', saveError);
     return { success: false, reason: 'Errore tecnico, riprova.' };
   }
@@ -124,4 +150,125 @@ export async function verifyClientPassword(phoneNumber: string, password: string
   }
 
   return bcrypt.compare(password, data.password_hash);
+}
+
+// L'email e' opzionale (esistente prima di questo campo: gia' registrati
+// senza email), quindi il chiamante deve poterla impostare/aggiornare da
+// solo, autenticato (vedi updateClientEmailAction) — non solo in
+// registrazione.
+export async function updateClientEmail(phoneNumber: string, email: string): Promise<UpdateClientEmailResult> {
+  const { error } = await supabase
+    .from(CLIENTS_TABLE)
+    .update({ email, updated_at: new Date().toISOString() })
+    .eq('phone_number', phoneNumber);
+
+  if (error) {
+    if (error.code === '23505') {
+      return { success: false, reason: 'Questa email è già in uso su un altro account.' };
+    }
+    console.error("Errore nel salvare l'email del cliente su Supabase:", error);
+    return { success: false, reason: 'Errore tecnico, riprova.' };
+  }
+
+  return { success: true };
+}
+
+export type UpdateClientEmailResult = { success: true } | { success: false; reason: string };
+
+// Il recupero password e' interamente basato sull'email (non sul
+// telefono): WhatsApp Business e' rimasto in modalita' sandbox di Meta
+// per tutto questo tempo (mai verificato/pubblicato), quindi puo'
+// scrivere solo a numeri di test — inutilizzabile per clienti reali
+// (scoperto con un test dal vivo: l'API accettava l'invio ma nulla
+// arrivava mai). L'email, mandata da un account Gmail dedicato via SMTP
+// (lib/email.ts), non ha questo limite. Il codice non viene mai salvato
+// in chiaro: hashato con bcrypt come la password stessa (reset_code_hash),
+// con una scadenza di 10 minuti (reset_code_expires_at). Richiedere un
+// nuovo codice sovrascrive quello precedente, che smette cosi' di essere
+// valido — comportamento atteso ("rimandami il codice"), non un bug.
+const PASSWORD_RESET_CODE_TTL_MS = 10 * 60 * 1000;
+
+function generateSixDigitCode(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+// null sia se l'email non e' associata a nessun account, sia se
+// quell'account non ha ancora una password (solo WhatsApp/chat, mai
+// registrato): il chiamante non deve poter distinguere i due casi — mai
+// rivelare se un'email e' registrata.
+export async function generatePasswordResetCode(email: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from(CLIENTS_TABLE)
+    .select('password_hash')
+    .eq('email', email)
+    .maybeSingle();
+
+  if (error || !data?.password_hash) {
+    return null;
+  }
+
+  const code = generateSixDigitCode();
+  const codeHash = await bcrypt.hash(code, BCRYPT_SALT_ROUNDS);
+  const expiresAt = new Date(Date.now() + PASSWORD_RESET_CODE_TTL_MS).toISOString();
+
+  const { error: saveError } = await supabase
+    .from(CLIENTS_TABLE)
+    .update({ reset_code_hash: codeHash, reset_code_expires_at: expiresAt })
+    .eq('email', email);
+
+  if (saveError) {
+    console.error('Errore nel salvare il codice di recupero password su Supabase:', saveError);
+    return null;
+  }
+
+  return code;
+}
+
+export type CompletePasswordResetResult = { success: true } | { success: false; reason: string };
+
+// Verifica e consumo del codice in un solo passaggio (non due funzioni
+// separate "verifica" + "aggiorna"): un codice valido va usato una volta
+// sola, verificarlo senza consumarlo aprirebbe una finestra in cui lo
+// stesso codice potrebbe essere riusato piu' volte prima di scadere.
+export async function completePasswordReset(
+  email: string,
+  code: string,
+  newPassword: string
+): Promise<CompletePasswordResetResult> {
+  const { data, error } = await supabase
+    .from(CLIENTS_TABLE)
+    .select('reset_code_hash, reset_code_expires_at')
+    .eq('email', email)
+    .maybeSingle();
+
+  if (error || !data?.reset_code_hash || !data.reset_code_expires_at) {
+    return { success: false, reason: 'Codice non valido o scaduto.' };
+  }
+
+  if (new Date(data.reset_code_expires_at).getTime() < Date.now()) {
+    return { success: false, reason: 'Codice scaduto, richiedine uno nuovo.' };
+  }
+
+  const codeMatches = await bcrypt.compare(code, data.reset_code_hash);
+  if (!codeMatches) {
+    return { success: false, reason: 'Codice non valido o scaduto.' };
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+  const { error: updateError } = await supabase
+    .from(CLIENTS_TABLE)
+    .update({
+      password_hash: passwordHash,
+      reset_code_hash: null,
+      reset_code_expires_at: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('email', email);
+
+  if (updateError) {
+    console.error('Errore nel salvare la nuova password su Supabase:', updateError);
+    return { success: false, reason: 'Errore tecnico, riprova.' };
+  }
+
+  return { success: true };
 }

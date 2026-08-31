@@ -12,16 +12,31 @@ import {
 } from '@/lib/appointments';
 import { getBusiness, updateGoogleTokenCache, type BusinessRecord } from '@/lib/businesses';
 import { buildCalendarClient, cancelAppointment, hasEnoughNotice } from '@/lib/calendar';
-import { deleteClient, getClientName, registerClient, verifyClientPassword } from '@/lib/clients';
+import {
+  completePasswordReset,
+  deleteClient,
+  generatePasswordResetCode,
+  getClientName,
+  registerClient,
+  updateClientEmail,
+  verifyClientPassword,
+} from '@/lib/clients';
 import {
   CLIENT_SESSION_COOKIE,
   createClientSessionToken,
   verifyClientSessionToken,
 } from '@/lib/clientSession';
 import { formatLocalDateTime } from '@/lib/dateFormat';
+import { sendPasswordResetEmail } from '@/lib/email';
 import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { parsePushSubscriptionJson, removeSubscription, saveSubscription } from '@/lib/pushSubscriptions';
-import { clientAuthFormSchema, clientRegisterFormSchema } from '@/lib/schemas';
+import {
+  clientAuthFormSchema,
+  clientEmailUpdateFormSchema,
+  clientPasswordResetFormSchema,
+  clientPasswordResetRequestSchema,
+  clientRegisterFormSchema,
+} from '@/lib/schemas';
 import { notifyOwnerPush } from '@/lib/webPush';
 
 const SESSION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 giorni
@@ -49,7 +64,12 @@ export async function registerClientAction(input: unknown): Promise<ActionResult
     return { success: false, error: parsed.error.issues[0]?.message ?? 'Dati non validi.' };
   }
 
-  const result = await registerClient(parsed.data.phone, parsed.data.password, parsed.data.name);
+  const result = await registerClient(
+    parsed.data.phone,
+    parsed.data.password,
+    parsed.data.name,
+    parsed.data.email
+  );
   if (!result.success) {
     return { success: false, error: result.reason };
   }
@@ -76,6 +96,48 @@ export async function loginClientAction(input: unknown): Promise<ActionResult> {
   return { success: true };
 }
 
+// Sempre { success: true } se l-input e' valido, a prescindere che l-email
+// sia davvero registrata: stesso principio di loginClientAction, mai
+// rivelare se un'email esiste (altrimenti questo stesso form diventerebbe
+// un modo per scoprire quali indirizzi hanno un account). Il codice parte
+// via email (lib/email.ts, account Gmail dedicato via SMTP) — non
+// WhatsApp: vedi il commento su generatePasswordResetCode in
+// lib/clients.ts sul perche'.
+export async function requestPasswordResetAction(input: unknown): Promise<ActionResult> {
+  const parsed = clientPasswordResetRequestSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Dati non validi.' };
+  }
+
+  const code = await generatePasswordResetCode(parsed.data.email);
+  if (code) {
+    // Stesso principio di notifyOwner: un fallimento dell-invio qui non
+    // deve mai far scoprire (via un errore diverso) che l-email era
+    // registrata — solo loggato, mai propagato al cliente.
+    try {
+      await sendPasswordResetEmail(parsed.data.email, code);
+    } catch (err) {
+      console.error("Errore nel mandare il codice di recupero via email:", err);
+    }
+  }
+
+  return { success: true };
+}
+
+export async function resetClientPasswordAction(input: unknown): Promise<ActionResult> {
+  const parsed = clientPasswordResetFormSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Dati non validi.' };
+  }
+
+  const result = await completePasswordReset(parsed.data.email, parsed.data.code, parsed.data.password);
+  if (!result.success) {
+    return { success: false, error: result.reason };
+  }
+
+  return { success: true };
+}
+
 // Form nativo (nessun JS client): stesso motivo di signOutAction per
 // l-admin, il logout non fallisce in un modo che il cliente debba vedere.
 export async function logoutClientAction(): Promise<void> {
@@ -87,6 +149,29 @@ async function requireClientPhone(): Promise<string | null> {
   const token = cookies().get(CLIENT_SESSION_COOKIE)?.value;
   const session = token ? await verifyClientSessionToken(token) : null;
   return session?.phone ?? null;
+}
+
+// Per i clienti registrati prima che l'email diventasse obbligatoria
+// (vedi lib/schemas.ts): senza questa, resterebbero senza nessun modo di
+// recuperare la password in futuro. Il telefono viene sempre dalla
+// sessione verificata, mai da un parametro passato dal client — stesso
+// principio di sicurezza gia' applicato al resto di questo file.
+export async function updateClientEmailAction(input: unknown): Promise<ActionResult> {
+  const phone = await requireClientPhone();
+  if (!phone) {
+    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
+  }
+
+  const parsed = clientEmailUpdateFormSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Dati non validi.' };
+  }
+
+  const result = await updateClientEmail(phone, parsed.data.email);
+  if (!result.success) {
+    return { success: false, error: result.reason };
+  }
+  return { success: true };
 }
 
 async function loadAuthenticatedCalendar(business: BusinessRecord) {

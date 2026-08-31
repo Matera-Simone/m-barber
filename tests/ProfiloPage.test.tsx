@@ -16,8 +16,10 @@ jest.mock('@/lib/clientSession', () => ({
 }));
 
 const mockGetClientName = jest.fn();
+const mockGetClientEmail = jest.fn();
 jest.mock('@/lib/clients', () => ({
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
+  getClientEmail: (...args: unknown[]) => mockGetClientEmail(...args),
 }));
 
 const mockLogoutClientAction = jest.fn();
@@ -62,6 +64,15 @@ jest.mock('@/app/components/PushNotificationToggle', () => ({
   ),
 }));
 
+// EmailSettingsForm ha i suoi test dedicati altrove: qui basta un doppio
+// che mostri l-email iniziale ricevuta, stesso principio degli altri.
+jest.mock('@/app/components/EmailSettingsForm', () => ({
+  __esModule: true,
+  default: ({ initialEmail }: { initialEmail: string | null }) => (
+    <div data-testid="email-form" data-initial-email={initialEmail ?? ''} />
+  ),
+}));
+
 import ProfiloPage from '@/app/account/profilo/page';
 
 describe('ProfiloPage', () => {
@@ -80,6 +91,7 @@ describe('ProfiloPage', () => {
     mockCookieGet.mockReturnValue({ value: 'token-valido' });
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetClientName.mockResolvedValue('Simone Matera');
+    mockGetClientEmail.mockResolvedValue('simone@esempio.it');
 
     render(await ProfiloPage());
 
@@ -92,6 +104,7 @@ describe('ProfiloPage', () => {
     mockCookieGet.mockReturnValue({ value: 'token-valido' });
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetClientName.mockResolvedValue(null);
+    mockGetClientEmail.mockResolvedValue(null);
 
     render(await ProfiloPage());
 
@@ -102,6 +115,7 @@ describe('ProfiloPage', () => {
     mockCookieGet.mockReturnValue({ value: 'token-valido' });
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetClientName.mockResolvedValue('Simone Matera');
+    mockGetClientEmail.mockResolvedValue('simone@esempio.it');
 
     render(await ProfiloPage());
 
@@ -114,11 +128,37 @@ describe('ProfiloPage', () => {
     mockCookieGet.mockReturnValue({ value: 'token-valido' });
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetClientName.mockResolvedValue('Simone Matera');
+    mockGetClientEmail.mockResolvedValue('simone@esempio.it');
 
     render(await ProfiloPage());
 
     expect(screen.getByText('Notifiche')).toBeInTheDocument();
     const toggle = screen.getByTestId('push-toggle');
     expect(toggle).toHaveAttribute('data-has-actions', 'true');
+  });
+
+  it('mostra la sezione Email di recupero, passando l-email gia salvata al form', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetClientName.mockResolvedValue('Simone Matera');
+    mockGetClientEmail.mockResolvedValue('simone@esempio.it');
+
+    render(await ProfiloPage());
+
+    expect(screen.getByText('Email di recupero')).toBeInTheDocument();
+    const form = screen.getByTestId('email-form');
+    expect(form).toHaveAttribute('data-initial-email', 'simone@esempio.it');
+  });
+
+  it('bug da prevenire: se l-email non e ancora stata salvata, il form riceve null (non inventa un valore)', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetClientName.mockResolvedValue('Simone Matera');
+    mockGetClientEmail.mockResolvedValue(null);
+
+    render(await ProfiloPage());
+
+    const form = screen.getByTestId('email-form');
+    expect(form).toHaveAttribute('data-initial-email', '');
   });
 });

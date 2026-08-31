@@ -16,7 +16,7 @@ jest.mock('@/lib/webPush', () => ({
 }));
 
 import { NextRequest } from 'next/server';
-import { GET } from '@/app/api/cron/appointment-hour-reminder/route';
+import { POST } from '@/app/api/cron/appointment-hour-reminder/route';
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -26,7 +26,7 @@ function makeRequest(authorization?: string): NextRequest {
   });
 }
 
-describe('GET /api/cron/appointment-hour-reminder', () => {
+describe('POST /api/cron/appointment-hour-reminder', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.CRON_SECRET = 'segreto-di-test';
@@ -37,7 +37,7 @@ describe('GET /api/cron/appointment-hour-reminder', () => {
   });
 
   it('risponde 401 senza chiamare nulla se manca o e sbagliato il Bearer token', async () => {
-    const res = await GET(makeRequest('Bearer sbagliato'));
+    const res = await POST(makeRequest('Bearer sbagliato'));
 
     expect(res.status).toBe(401);
     expect(mockGetBusiness).not.toHaveBeenCalled();
@@ -51,7 +51,7 @@ describe('GET /api/cron/appointment-hour-reminder', () => {
     mockNotifyClientPush.mockResolvedValue(undefined);
     mockMarkHourReminderSent.mockResolvedValue(true);
 
-    const res = await GET(makeRequest('Bearer segreto-di-test'));
+    const res = await POST(makeRequest('Bearer segreto-di-test'));
 
     expect(mockNotifyClientPush).toHaveBeenCalledWith(
       '391234567890',
@@ -70,7 +70,7 @@ describe('GET /api/cron/appointment-hour-reminder', () => {
     mockNotifyClientPush.mockRejectedValueOnce(new Error('push fallita')).mockResolvedValueOnce(undefined);
     mockMarkHourReminderSent.mockResolvedValue(true);
 
-    const res = await GET(makeRequest('Bearer segreto-di-test'));
+    const res = await POST(makeRequest('Bearer segreto-di-test'));
 
     expect(mockMarkHourReminderSent).toHaveBeenCalledTimes(1);
     expect(mockMarkHourReminderSent).toHaveBeenCalledWith('appt-2');
@@ -80,7 +80,7 @@ describe('GET /api/cron/appointment-hour-reminder', () => {
   it('risponde 500 senza esplodere se il salone non e configurato', async () => {
     mockGetBusiness.mockResolvedValue(null);
 
-    const res = await GET(makeRequest('Bearer segreto-di-test'));
+    const res = await POST(makeRequest('Bearer segreto-di-test'));
 
     expect(res.status).toBe(500);
     expect(mockFindAppointmentsNeedingHourReminder).not.toHaveBeenCalled();

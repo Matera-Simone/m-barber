@@ -178,6 +178,20 @@ describe('middleware', () => {
       expect(res.headers.get('location')).toBeNull();
     });
 
+    it('non reindirizza /account/recupera-password senza sessione', async () => {
+      const res = await middleware(makeRequest('/account/recupera-password'));
+
+      expect(res.headers.get('location')).toBeNull();
+    });
+
+    it('reindirizza da /account/recupera-password ad /account se gia con una sessione cliente valida', async () => {
+      mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+
+      const res = await middleware(makeRequest('/account/recupera-password', 'client_session=token-valido'));
+
+      expect(res.headers.get('location')).toBe('http://localhost:3000/account');
+    });
+
     it('bug reale corretto: non reindirizza il manifest PWA di /account senza sessione (altrimenti l-installazione fallirebbe anche da /account/login)', async () => {
       const res = await middleware(makeRequest('/account/manifest.webmanifest'));
 

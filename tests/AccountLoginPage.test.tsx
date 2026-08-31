@@ -55,4 +55,13 @@ describe('AccountLoginPage', () => {
     expect(await screen.findByText('Numero o password non corretti.')).toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
   });
+
+  it('mostra un link verso il recupero password', () => {
+    render(<AccountLoginPage />);
+
+    expect(screen.getByRole('link', { name: 'Password dimenticata?' })).toHaveAttribute(
+      'href',
+      '/account/recupera-password'
+    );
+  });
 });

@@ -4,8 +4,9 @@ import { redirect } from 'next/navigation';
 import { logoutClientAction, subscribeClientToPushAction, unsubscribeClientFromPushAction } from '@/app/account/actions';
 import AccountShell from '@/app/components/AccountShell';
 import DeleteAccountButton from '@/app/components/DeleteAccountButton';
+import EmailSettingsForm from '@/app/components/EmailSettingsForm';
 import PushNotificationToggle from '@/app/components/PushNotificationToggle';
-import { getClientName } from '@/lib/clients';
+import { getClientEmail, getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 
 // Stessa riverifica di app/account/page.tsx: il middleware ha gia'
@@ -18,7 +19,7 @@ export default async function ProfiloPage() {
     redirect('/account/login');
   }
 
-  const name = await getClientName(session.phone);
+  const [name, email] = await Promise.all([getClientName(session.phone), getClientEmail(session.phone)]);
 
   return (
     <AccountShell>
@@ -35,6 +36,18 @@ export default async function ProfiloPage() {
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-ink/50">Telefono</p>
             <p className="mt-0.5 text-sm text-ink">+{session.phone}</p>
+          </div>
+        </section>
+
+        <section className="mt-8">
+          <p className="text-xs font-medium uppercase tracking-wide text-ink/50">Email di recupero</p>
+          <p className="mt-1 text-sm text-ink/60">
+            {email
+              ? 'Usata per reimpostare la password se la dimentichi.'
+              : "Aggiungila per poter recuperare la password se la dimentichi: senza, non c'è modo di reimpostarla da solo."}
+          </p>
+          <div className="mt-3">
+            <EmailSettingsForm initialEmail={email} />
           </div>
         </section>
 

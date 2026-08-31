@@ -165,16 +165,54 @@ export const clientAuthFormSchema = z.object({
 
 export type ClientAuthFormValues = z.infer<typeof clientAuthFormSchema>;
 
+// .toLowerCase() dopo .trim(): l'email e' usata come chiave di ricerca
+// (generatePasswordResetCode/completePasswordReset), deve confrontarsi
+// sempre nella stessa forma indipendentemente da come e' stata digitata.
+const emailSchema = z.string().trim().toLowerCase().email('Email non valida');
+
 // Registrazione: il nome e' un dato dell'account (chi sei), non della
 // singola prenotazione — va raccolto qui, in un unico form con numero e
-// password, non in un passo successivo del flusso di prenotazione.
+// password, non in un passo successivo del flusso di prenotazione. L'email
+// e' obbligatoria da qui in avanti: e' l'unico canale con cui il recupero
+// password funziona davvero (vedi il commento su generatePasswordResetCode
+// in lib/clients.ts sul perche' WhatsApp e' stato scartato).
 export const clientRegisterFormSchema = z.object({
   phone: phoneSchema,
   password: z.string().min(8, 'La password deve avere almeno 8 caratteri'),
   name: z.string().trim().min(1, 'Il nome è obbligatorio'),
+  email: emailSchema,
 });
 
 export type ClientRegisterFormValues = z.infer<typeof clientRegisterFormSchema>;
+
+// Per i clienti gia' registrati prima che l'email diventasse obbligatoria:
+// aggiunta/aggiornata dal profilo, non solo in registrazione.
+export const clientEmailUpdateFormSchema = z.object({
+  email: emailSchema,
+});
+
+export type ClientEmailUpdateFormValues = z.infer<typeof clientEmailUpdateFormSchema>;
+
+// Recupero password, passo 1: solo l'email — il codice viene mandato lì
+// (lib/email.ts, account Gmail dedicato via SMTP).
+export const clientPasswordResetRequestSchema = z.object({
+  email: emailSchema,
+});
+
+export type ClientPasswordResetRequestValues = z.infer<typeof clientPasswordResetRequestSchema>;
+
+// Recupero password, passo 2: email (per ritrovare la riga) + codice
+// ricevuto via email + nuova password.
+export const clientPasswordResetFormSchema = z.object({
+  email: emailSchema,
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Il codice deve avere 6 cifre'),
+  password: z.string().min(8, 'La password deve avere almeno 8 caratteri'),
+});
+
+export type ClientPasswordResetFormValues = z.infer<typeof clientPasswordResetFormSchema>;
 
 // Il resoconto admin non ha una sessione persistita lato server (nessun
 // numero di telefono a fare da chiave, e' un solo professionista): il

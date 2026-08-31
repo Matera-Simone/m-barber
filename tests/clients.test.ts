@@ -5,17 +5,44 @@ jest.mock('@/lib/supabase', () => {
   const mockUpsert = jest.fn();
   const mockDeleteEq = jest.fn();
   const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
-  const mockFrom = jest.fn(() => ({ select: mockSelect, upsert: mockUpsert, delete: mockDelete }));
+  const mockUpdateEq = jest.fn();
+  const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
+  const mockFrom = jest.fn(() => ({
+    select: mockSelect,
+    upsert: mockUpsert,
+    delete: mockDelete,
+    update: mockUpdate,
+  }));
 
   return {
     supabase: { from: mockFrom },
-    __mocks: { mockFrom, mockSelect, mockEq, mockMaybeSingle, mockUpsert, mockDelete, mockDeleteEq },
+    __mocks: {
+      mockFrom,
+      mockSelect,
+      mockEq,
+      mockMaybeSingle,
+      mockUpsert,
+      mockDelete,
+      mockDeleteEq,
+      mockUpdate,
+      mockUpdateEq,
+    },
   };
 });
 
-import { deleteClient, getClientName, registerClient, upsertClientName, verifyClientPassword } from '@/lib/clients';
+import {
+  completePasswordReset,
+  deleteClient,
+  generatePasswordResetCode,
+  getClientEmail,
+  getClientName,
+  registerClient,
+  updateClientEmail,
+  upsertClientName,
+  verifyClientPassword,
+} from '@/lib/clients';
 
-const { mockFrom, mockEq, mockMaybeSingle, mockUpsert, mockDelete, mockDeleteEq } =
+const { mockFrom, mockEq, mockMaybeSingle, mockUpsert, mockDelete, mockDeleteEq, mockUpdate, mockUpdateEq } =
   jest.requireMock('@/lib/supabase').__mocks;
 
 describe('getClientName', () => {
@@ -58,6 +85,38 @@ describe('getClientName', () => {
   });
 });
 
+describe('getClientEmail', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('restituisce l-email se la riga esiste ed e valorizzata', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { email: 'maria@esempio.it' }, error: null });
+
+    const result = await getClientEmail('391234567890');
+
+    expect(mockFrom).toHaveBeenCalledWith('clients');
+    expect(mockEq).toHaveBeenCalledWith('phone_number', '391234567890');
+    expect(result).toBe('maria@esempio.it');
+  });
+
+  it('restituisce null se la riga non ha ancora un-email (registrato prima che diventasse obbligatoria)', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { email: null }, error: null });
+
+    const result = await getClientEmail('391234567890');
+
+    expect(result).toBeNull();
+  });
+
+  it('restituisce null se la query fallisce, senza esplodere', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await getClientEmail('391234567890');
+
+    expect(result).toBeNull();
+  });
+});
+
 describe('upsertClientName', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -91,17 +150,18 @@ describe('registerClient', () => {
     jest.clearAllMocks();
   });
 
-  it('numero mai visto: crea la riga con la password hashata e il nome', async () => {
+  it('numero mai visto: crea la riga con la password hashata, il nome e l-email', async () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     mockUpsert.mockResolvedValue({ error: null });
 
-    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi', 'maria@esempio.it');
 
     expect(result).toEqual({ success: true });
     expect(mockUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
         phone_number: '391234567890',
         name: 'Maria Rossi',
+        email: 'maria@esempio.it',
         updated_at: expect.any(String),
       })
     );
@@ -116,7 +176,7 @@ describe('registerClient', () => {
     mockMaybeSingle.mockResolvedValue({ data: { password_hash: null }, error: null });
     mockUpsert.mockResolvedValue({ error: null });
 
-    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi', 'maria@esempio.it');
 
     expect(result).toEqual({ success: true });
     // Il nome dato in registrazione e' piu' autorevole di un eventuale
@@ -129,7 +189,7 @@ describe('registerClient', () => {
   it('numero gia registrato con password: fallisce con un messaggio chiaro, non tocca nulla', async () => {
     mockMaybeSingle.mockResolvedValue({ data: { password_hash: '$2b$12$giafinta' }, error: null });
 
-    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi', 'maria@esempio.it');
 
     expect(result).toEqual({ success: false, reason: 'Numero già registrato, prova ad accedere.' });
     expect(mockUpsert).not.toHaveBeenCalled();
@@ -138,7 +198,7 @@ describe('registerClient', () => {
   it('restituisce un errore generico se il controllo iniziale fallisce, senza esplodere', async () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
 
-    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi', 'maria@esempio.it');
 
     expect(result).toEqual({ success: false, reason: 'Errore tecnico, riprova.' });
   });
@@ -147,9 +207,18 @@ describe('registerClient', () => {
     mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     mockUpsert.mockResolvedValue({ error: { message: 'connessione persa' } });
 
-    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi');
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi', 'maria@esempio.it');
 
     expect(result).toEqual({ success: false, reason: 'Errore tecnico, riprova.' });
+  });
+
+  it('email gia in uso su un altro account: messaggio chiaro invece di quello generico', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+    mockUpsert.mockResolvedValue({ error: { code: '23505', message: 'duplicate key value' } });
+
+    const result = await registerClient('391234567890', 'segreta123', 'Maria Rossi', 'maria@esempio.it');
+
+    expect(result).toEqual({ success: false, reason: 'Questa email è già in uso su un altro account.' });
   });
 });
 
@@ -161,7 +230,7 @@ describe('verifyClientPassword', () => {
   it('restituisce true se la password corrisponde all-hash salvato', async () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
     mockUpsert.mockResolvedValue({ error: null });
-    await registerClient('391234567890', 'segreta123', 'Maria Rossi');
+    await registerClient('391234567890', 'segreta123', 'Maria Rossi', 'maria@esempio.it');
     const realHash = mockUpsert.mock.calls[0][0].password_hash;
 
     mockMaybeSingle.mockResolvedValueOnce({ data: { password_hash: realHash }, error: null });
@@ -226,5 +295,175 @@ describe('deleteClient', () => {
     const ok = await deleteClient('391234567890');
 
     expect(ok).toBe(false);
+  });
+});
+
+describe('generatePasswordResetCode', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('genera un codice a 6 cifre e lo salva hashato con scadenza, se l-email ha gia una password', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { password_hash: '$2b$12$hashEsistente' }, error: null });
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const code = await generatePasswordResetCode('maria@esempio.it');
+
+    expect(code).toMatch(/^\d{6}$/);
+    expect(mockFrom).toHaveBeenCalledWith('clients');
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reset_code_hash: expect.any(String),
+        reset_code_expires_at: expect.any(String),
+      })
+    );
+    expect(mockUpdateEq).toHaveBeenCalledWith('email', 'maria@esempio.it');
+  });
+
+  it('restituisce null se l-email non e associata a nessun account, senza rivelarlo', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+
+    const code = await generatePasswordResetCode('maria@esempio.it');
+
+    expect(code).toBeNull();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('restituisce null se l-account non ha ancora una password (solo WhatsApp/chat)', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { password_hash: null }, error: null });
+
+    const code = await generatePasswordResetCode('maria@esempio.it');
+
+    expect(code).toBeNull();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('restituisce null se il salvataggio fallisce, senza esplodere', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { password_hash: '$2b$12$hashEsistente' }, error: null });
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const code = await generatePasswordResetCode('maria@esempio.it');
+
+    expect(code).toBeNull();
+  });
+});
+
+describe('completePasswordReset', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('con un codice corretto e non scaduto, aggiorna la password e cancella il codice', async () => {
+    const bcrypt = require('bcryptjs');
+    const codeHash = await bcrypt.hash('123456', 12);
+    const futureExpiry = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    mockMaybeSingle.mockResolvedValue({
+      data: { reset_code_hash: codeHash, reset_code_expires_at: futureExpiry },
+      error: null,
+    });
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const result = await completePasswordReset('maria@esempio.it', '123456', 'nuovaPassword123');
+
+    expect(result).toEqual({ success: true });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        password_hash: expect.any(String),
+        reset_code_hash: null,
+        reset_code_expires_at: null,
+      })
+    );
+    expect(mockUpdateEq).toHaveBeenCalledWith('email', 'maria@esempio.it');
+  });
+
+  it('rifiuta un codice sbagliato, senza toccare la password', async () => {
+    const bcrypt = require('bcryptjs');
+    const codeHash = await bcrypt.hash('123456', 12);
+    const futureExpiry = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    mockMaybeSingle.mockResolvedValue({
+      data: { reset_code_hash: codeHash, reset_code_expires_at: futureExpiry },
+      error: null,
+    });
+
+    const result = await completePasswordReset('maria@esempio.it', '000000', 'nuovaPassword123');
+
+    expect(result).toEqual({ success: false, reason: expect.any(String) });
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta un codice scaduto, anche se corretto', async () => {
+    const bcrypt = require('bcryptjs');
+    const codeHash = await bcrypt.hash('123456', 12);
+    const pastExpiry = new Date(Date.now() - 60 * 1000).toISOString();
+    mockMaybeSingle.mockResolvedValue({
+      data: { reset_code_hash: codeHash, reset_code_expires_at: pastExpiry },
+      error: null,
+    });
+
+    const result = await completePasswordReset('maria@esempio.it', '123456', 'nuovaPassword123');
+
+    expect(result).toEqual({ success: false, reason: expect.stringContaining('scaduto') });
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta se non e mai stato richiesto nessun codice', async () => {
+    mockMaybeSingle.mockResolvedValue({
+      data: { reset_code_hash: null, reset_code_expires_at: null },
+      error: null,
+    });
+
+    const result = await completePasswordReset('maria@esempio.it', '123456', 'nuovaPassword123');
+
+    expect(result).toEqual({ success: false, reason: expect.any(String) });
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('restituisce un errore se il salvataggio finale fallisce, senza esplodere', async () => {
+    const bcrypt = require('bcryptjs');
+    const codeHash = await bcrypt.hash('123456', 12);
+    const futureExpiry = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    mockMaybeSingle.mockResolvedValue({
+      data: { reset_code_hash: codeHash, reset_code_expires_at: futureExpiry },
+      error: null,
+    });
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const result = await completePasswordReset('maria@esempio.it', '123456', 'nuovaPassword123');
+
+    expect(result).toEqual({ success: false, reason: expect.any(String) });
+  });
+});
+
+describe('updateClientEmail', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('aggiorna l-email per il numero corretto e restituisce true', async () => {
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const result = await updateClientEmail('391234567890', 'maria@esempio.it');
+
+    expect(result).toEqual({ success: true });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'maria@esempio.it', updated_at: expect.any(String) })
+    );
+    expect(mockUpdateEq).toHaveBeenCalledWith('phone_number', '391234567890');
+  });
+
+  it('email gia in uso su un altro account: messaggio chiaro invece di quello generico', async () => {
+    mockUpdateEq.mockResolvedValue({ error: { code: '23505', message: 'duplicate key value' } });
+
+    const result = await updateClientEmail('391234567890', 'maria@esempio.it');
+
+    expect(result).toEqual({ success: false, reason: 'Questa email è già in uso su un altro account.' });
+  });
+
+  it('restituisce un errore generico se il salvataggio fallisce per un altro motivo, senza esplodere', async () => {
+    mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });
+
+    const result = await updateClientEmail('391234567890', 'maria@esempio.it');
+
+    expect(result).toEqual({ success: false, reason: 'Errore tecnico, riprova.' });
   });
 });

@@ -2,11 +2,22 @@ const mockRegisterClient = jest.fn();
 const mockVerifyClientPassword = jest.fn();
 const mockGetClientName = jest.fn();
 const mockDeleteClient = jest.fn();
+const mockGeneratePasswordResetCode = jest.fn();
+const mockCompletePasswordReset = jest.fn();
+const mockUpdateClientEmail = jest.fn();
 jest.mock('@/lib/clients', () => ({
   registerClient: (...args: unknown[]) => mockRegisterClient(...args),
   verifyClientPassword: (...args: unknown[]) => mockVerifyClientPassword(...args),
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
   deleteClient: (...args: unknown[]) => mockDeleteClient(...args),
+  generatePasswordResetCode: (...args: unknown[]) => mockGeneratePasswordResetCode(...args),
+  completePasswordReset: (...args: unknown[]) => mockCompletePasswordReset(...args),
+  updateClientEmail: (...args: unknown[]) => mockUpdateClientEmail(...args),
+}));
+
+const mockSendPasswordResetEmail = jest.fn();
+jest.mock('@/lib/email', () => ({
+  sendPasswordResetEmail: (...args: unknown[]) => mockSendPasswordResetEmail(...args),
 }));
 
 const mockDeleteConversationSession = jest.fn();
@@ -112,8 +123,11 @@ import {
   loginClientAction,
   logoutClientAction,
   registerClientAction,
+  requestPasswordResetAction,
+  resetClientPasswordAction,
   subscribeClientToPushAction,
   unsubscribeClientFromPushAction,
+  updateClientEmailAction,
 } from '@/app/account/actions';
 
 describe('registerClientAction', () => {
@@ -136,10 +150,16 @@ describe('registerClientAction', () => {
       phone: '366 4571614',
       password: 'segreta123',
       name: 'Simone Matera',
+      email: 'simone@esempio.it',
     });
 
     expect(result).toEqual({ success: true });
-    expect(mockRegisterClient).toHaveBeenCalledWith('393664571614', 'segreta123', 'Simone Matera');
+    expect(mockRegisterClient).toHaveBeenCalledWith(
+      '393664571614',
+      'segreta123',
+      'Simone Matera',
+      'simone@esempio.it'
+    );
     expect(mockCreateClientSessionToken).toHaveBeenCalledWith('393664571614');
     expect(mockCookieSet).toHaveBeenCalledWith(
       'client_session',
@@ -158,6 +178,7 @@ describe('registerClientAction', () => {
       phone: '3664571614',
       password: 'segreta123',
       name: 'Simone Matera',
+      email: 'simone@esempio.it',
     });
 
     expect(result).toEqual({ success: false, error: 'Numero già registrato, prova ad accedere.' });
@@ -194,6 +215,136 @@ describe('loginClientAction', () => {
 
     expect(result).toEqual({ success: false, error: 'Numero o password non corretti.' });
     expect(mockCookieSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('requestPasswordResetAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rifiuta un-email non valida senza chiamare generatePasswordResetCode', async () => {
+    const result = await requestPasswordResetAction({ email: 'non-una-email' });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGeneratePasswordResetCode).not.toHaveBeenCalled();
+  });
+
+  it("se l-email e registrata, genera il codice e lo manda via email", async () => {
+    mockGeneratePasswordResetCode.mockResolvedValue('123456');
+    mockSendPasswordResetEmail.mockResolvedValue(undefined);
+
+    const result = await requestPasswordResetAction({ email: 'Maria@Esempio.it' });
+
+    expect(result).toEqual({ success: true });
+    expect(mockGeneratePasswordResetCode).toHaveBeenCalledWith('maria@esempio.it');
+    expect(mockSendPasswordResetEmail).toHaveBeenCalledWith('maria@esempio.it', '123456');
+  });
+
+  it("bug da prevenire: se l-email non e registrata, risponde comunque success, senza rivelarlo", async () => {
+    mockGeneratePasswordResetCode.mockResolvedValue(null);
+
+    const result = await requestPasswordResetAction({ email: 'maria@esempio.it' });
+
+    expect(result).toEqual({ success: true });
+    expect(mockSendPasswordResetEmail).not.toHaveBeenCalled();
+  });
+
+  it("se l-invio dell-email fallisce, risponde comunque success (mai rivelare il fallimento, stesso principio di notifyOwner)", async () => {
+    mockGeneratePasswordResetCode.mockResolvedValue('123456');
+    mockSendPasswordResetEmail.mockRejectedValue(new Error('invio fallito'));
+
+    const result = await requestPasswordResetAction({ email: 'maria@esempio.it' });
+
+    expect(result).toEqual({ success: true });
+  });
+});
+
+describe('resetClientPasswordAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rifiuta un input non valido senza chiamare completePasswordReset', async () => {
+    const result = await resetClientPasswordAction({ email: 'non-una-email', code: '1', password: 'corta' });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockCompletePasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('con un codice valido, reimposta la password', async () => {
+    mockCompletePasswordReset.mockResolvedValue({ success: true });
+
+    const result = await resetClientPasswordAction({
+      email: 'Maria@Esempio.it',
+      code: '123456',
+      password: 'nuovaPassword123',
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(mockCompletePasswordReset).toHaveBeenCalledWith('maria@esempio.it', '123456', 'nuovaPassword123');
+  });
+
+  it('propaga il motivo del rifiuto se il codice non e valido', async () => {
+    mockCompletePasswordReset.mockResolvedValue({ success: false, reason: 'Codice non valido o scaduto.' });
+
+    const result = await resetClientPasswordAction({
+      email: 'maria@esempio.it',
+      code: '000000',
+      password: 'nuovaPassword123',
+    });
+
+    expect(result).toEqual({ success: false, error: 'Codice non valido o scaduto.' });
+  });
+});
+
+describe('updateClientEmailAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rifiuta senza sessione valida, senza chiamare updateClientEmail', async () => {
+    mockCookieGet.mockReturnValue(undefined);
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await updateClientEmailAction({ email: 'maria@esempio.it' });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockUpdateClientEmail).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta un-email non valida, senza chiamare updateClientEmail', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+
+    const result = await updateClientEmailAction({ email: 'non-una-email' });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockUpdateClientEmail).not.toHaveBeenCalled();
+  });
+
+  it('salva l-email per il numero della sessione, mai un parametro esterno', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockUpdateClientEmail.mockResolvedValue({ success: true });
+
+    const result = await updateClientEmailAction({ email: 'Maria@Esempio.it' });
+
+    expect(result).toEqual({ success: true });
+    expect(mockUpdateClientEmail).toHaveBeenCalledWith('393664571614', 'maria@esempio.it');
+  });
+
+  it('propaga il motivo del rifiuto se il salvataggio fallisce', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockUpdateClientEmail.mockResolvedValue({
+      success: false,
+      reason: 'Questa email è già in uso su un altro account.',
+    });
+
+    const result = await updateClientEmailAction({ email: 'maria@esempio.it' });
+
+    expect(result).toEqual({ success: false, error: 'Questa email è già in uso su un altro account.' });
   });
 });
 

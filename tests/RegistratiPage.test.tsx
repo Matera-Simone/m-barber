@@ -27,6 +27,7 @@ describe('RegistratiPage', () => {
 
     await user.type(screen.getByLabelText('Nome e cognome'), 'Simone Matera');
     await user.type(screen.getByLabelText('Numero di telefono'), '3664571614');
+    await user.type(screen.getByLabelText('Email'), 'simone@esempio.it');
     await user.type(screen.getByLabelText('Password'), 'corta');
     await user.click(screen.getByRole('button', { name: /crea account/i }));
 
@@ -39,6 +40,7 @@ describe('RegistratiPage', () => {
     render(<RegistratiPage />);
 
     await user.type(screen.getByLabelText('Numero di telefono'), '3664571614');
+    await user.type(screen.getByLabelText('Email'), 'simone@esempio.it');
     await user.type(screen.getByLabelText('Password'), 'segreta123');
     await user.click(screen.getByRole('button', { name: /crea account/i }));
 
@@ -46,23 +48,40 @@ describe('RegistratiPage', () => {
     expect(mockRegisterClientAction).not.toHaveBeenCalled();
   });
 
-  it('invia nome, numero e password a registerClientAction e reindirizza su successo', async () => {
+  it('mostra un errore di validazione senza chiamare registerClientAction se l-email non e valida', async () => {
+    const user = userEvent.setup();
+    render(<RegistratiPage />);
+
+    await user.type(screen.getByLabelText('Nome e cognome'), 'Simone Matera');
+    await user.type(screen.getByLabelText('Numero di telefono'), '3664571614');
+    await user.type(screen.getByLabelText('Email'), 'non-una-email');
+    await user.type(screen.getByLabelText('Password'), 'segreta123');
+    await user.click(screen.getByRole('button', { name: /crea account/i }));
+
+    expect(await screen.findByText('Email non valida')).toBeInTheDocument();
+    expect(mockRegisterClientAction).not.toHaveBeenCalled();
+  });
+
+  it('invia nome, numero, email e password a registerClientAction e reindirizza su successo', async () => {
     mockRegisterClientAction.mockResolvedValue({ success: true });
     const user = userEvent.setup();
     render(<RegistratiPage />);
 
     await user.type(screen.getByLabelText('Nome e cognome'), 'Simone Matera');
     await user.type(screen.getByLabelText('Numero di telefono'), '366 4571614');
+    await user.type(screen.getByLabelText('Email'), 'Simone@Esempio.it');
     await user.type(screen.getByLabelText('Password'), 'segreta123');
     await user.click(screen.getByRole('button', { name: /crea account/i }));
 
     await waitFor(() => {
       // zodResolver applica gia' la transform di phoneSchema
-      // (normalizePhone) prima di chiamare onSubmit: il numero arriva qui
-      // gia' normalizzato, non nella forma grezza digitata.
+      // (normalizePhone) ed emailSchema (trim + lowercase) prima di
+      // chiamare onSubmit: entrambi arrivano qui gia' normalizzati, non
+      // nella forma grezza digitata.
       expect(mockRegisterClientAction).toHaveBeenCalledWith({
         name: 'Simone Matera',
         phone: '393664571614',
+        email: 'simone@esempio.it',
         password: 'segreta123',
       });
     });
@@ -81,6 +100,7 @@ describe('RegistratiPage', () => {
 
     await user.type(screen.getByLabelText('Nome e cognome'), 'Simone Matera');
     await user.type(screen.getByLabelText('Numero di telefono'), '3664571614');
+    await user.type(screen.getByLabelText('Email'), 'simone@esempio.it');
     await user.type(screen.getByLabelText('Password'), 'segreta123');
     await user.click(screen.getByRole('button', { name: /crea account/i }));
 

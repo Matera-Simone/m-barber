@@ -48,10 +48,14 @@ export default function RegistratiPage() {
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center p-6">
       <h1 className="font-heading text-2xl text-ink">Crea il tuo account</h1>
       <p className="mt-1 text-sm text-ink/60">
-        Numero di telefono e password — nessuna verifica del numero in questa fase.
+        Numero di telefono, email e password — nessuna verifica del numero in questa fase.
       </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-5">
+      {/* noValidate: senza, la validazione nativa del browser sul campo
+          email (type="email") blocca il submit prima ancora che
+          react-hook-form/zod possano validarlo — zod resta l'unica fonte
+          di verita' per i messaggi d'errore, coerente con gli altri campi. */}
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-8 space-y-5">
         <div>
           <label htmlFor="name" className={labelClassName}>
             Nome e cognome
@@ -79,6 +83,21 @@ export default function RegistratiPage() {
             className={inputClassName}
           />
           {errors.phone && <p className={errorClassName}>{errors.phone.message}</p>}
+        </div>
+
+        <div>
+          <label htmlFor="email" className={labelClassName}>
+            Email
+          </label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            placeholder="mario.rossi@esempio.it"
+            {...register('email')}
+            className={inputClassName}
+          />
+          {errors.email && <p className={errorClassName}>{errors.email.message}</p>}
         </div>
 
         <div>

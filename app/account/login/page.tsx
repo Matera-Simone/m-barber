@@ -72,6 +72,12 @@ export default function AccountLoginPage() {
             className={inputClassName}
           />
           {errors.password && <p className={errorClassName}>{errors.password.message}</p>}
+          <Link
+            href="/account/recupera-password"
+            className="mt-1 inline-block text-sm text-rust hover:text-rust-hover"
+          >
+            Password dimenticata?
+          </Link>
         </div>
 
         <button

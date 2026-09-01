@@ -54,7 +54,8 @@ export default async function ProfiloPage() {
         <section className="mt-8">
           <p className="text-xs font-medium uppercase tracking-wide text-ink/50">Notifiche</p>
           <p className="mt-1 text-sm text-ink/60">
-            Ricevi un promemoria push il giorno prima del tuo appuntamento.
+            Ricevi un promemoria push il giorno prima e un'ora prima del tuo
+            appuntamento.
           </p>
           <div className="mt-3">
             <PushNotificationToggle

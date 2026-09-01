@@ -133,6 +133,10 @@ describe('ProfiloPage', () => {
     render(await ProfiloPage());
 
     expect(screen.getByText('Notifiche')).toBeInTheDocument();
+    // Bug reale corretto: il testo menzionava solo il promemoria del
+    // giorno prima, ma il sistema manda anche quello un'ora prima
+    // (vedi appointment-hour-reminder) — la copia non lo diceva.
+    expect(screen.getByText(/il giorno prima e un'ora prima del tuo/)).toBeInTheDocument();
     const toggle = screen.getByTestId('push-toggle');
     expect(toggle).toHaveAttribute('data-has-actions', 'true');
   });

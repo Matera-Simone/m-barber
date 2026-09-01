@@ -247,6 +247,27 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(link).toHaveAttribute('href', '/account/prenota?servizio=svc-barba');
   });
 
+  it('bug reale corretto: "Prenota di nuovo" mostra l-intero catalogo, nessun servizio escluso dal limite fisso di prima', async () => {
+    mockFindPastAppointments.mockResolvedValue([
+      appointment({ id: 'past-1', serviceName: 'Taglio', startTime: '2026-01-01T10:00:00Z' }),
+    ]);
+    mockListServices.mockResolvedValue([
+      { id: 'svc-barba', name: 'Barba', durationMinutes: 20, priceEuros: 15 },
+      { id: 'svc-shampoo-taglio', name: 'Shampoo e Taglio', durationMinutes: 45, priceEuros: 14 },
+      { id: 'svc-taglio', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
+      { id: 'svc-taglio-barba', name: 'Taglio e Barba', durationMinutes: 40, priceEuros: 25 },
+    ]);
+
+    render(await AccountPage());
+
+    // Prima del fix, il quarto servizio in ordine (qui "Taglio e Barba")
+    // restava sempre fuori: il limite era fisso a 2 card, indipendente
+    // da quanti servizi avesse davvero il catalogo.
+    expect(screen.getByRole('link', { name: /Taglio e Barba/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Barba/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Shampoo e Taglio/ })).toBeInTheDocument();
+  });
+
   it('senza storico e senza servizi configurati, non mostra "Prenota di nuovo"', async () => {
     render(await AccountPage());
 

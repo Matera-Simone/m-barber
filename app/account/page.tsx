@@ -18,9 +18,6 @@ import {
 import { findServiceByName, pickRecentServices } from '@/lib/recentServices';
 import { listServices } from '@/lib/services';
 
-// Quanti servizi proporre in "Prenota di nuovo": abbastanza per essere
-// utile, poco per restare una riga di card (griglia a 2 colonne).
-const RECENT_SERVICES_MAX = 2;
 // Quanti appuntamenti passati leggere per dedurre i servizi piu' usati di
 // recente: non serve tutto lo storico, solo gli ultimi.
 const PAST_APPOINTMENTS_LOOKBACK = 5;
@@ -68,10 +65,15 @@ export default async function AccountPage() {
   const lastAppointmentService = lastAppointment
     ? findServiceByName(services, lastAppointment.serviceName)
     : null;
+  // Nessun tetto artificiale: un cliente si e' lamentato che un servizio
+  // del catalogo (bug reale, non teorico) restava fuori solo perche' il
+  // riempimento dal catalogo si fermava al secondo posto in ordine
+  // alfabetico — "Prenota di nuovo" propone sempre l'intero catalogo,
+  // con i servizi usati di recente in testa.
   const recentServices = pickRecentServices(
     pastAppointments.map((a) => a.serviceName),
     services,
-    RECENT_SERVICES_MAX
+    services.length
   );
 
   return (

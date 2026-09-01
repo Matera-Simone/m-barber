@@ -405,9 +405,9 @@ orfana). Rilevante per questo ciclo perche' la registrazione deve poter
 riconoscere un numero che ha gia' scritto via WhatsApp/chat, indipendente
 da come viene poi digitato nel form.
 
-**Debito noto**: account cliente senza verifica del numero ne' recupero
-password — accettato per la fase di validazione, da rivedere prima di un
-lancio piu' ampio.
+**Debito noto**: account cliente senza verifica del numero — accettato per
+la fase di validazione, da rivedere prima di un lancio piu' ampio. Il
+recupero password esiste ora (vedi piu' sotto, via email).
 
 Dentro `/account`, dopo il login, un flusso di prenotazione a bottoni
 (`app/account/prenota/`) che bypassa deliberatamente il motore AI: tre
@@ -490,6 +490,31 @@ cliente senza sessione admin li avrebbe visti rediretti a `/login`,
 quindi `cache.addAll` in fase di installazione avrebbe precaricato la
 risposta di redirect invece della pagina offline vera. Aggiunti
 entrambi a `PUBLIC_PATHS`.
+
+Bug reale trovato in produzione subito dopo aver mergiato il recupero
+password via email (vedi sopra): il primo test dal vivo falliva in
+silenzio, nessuna email mai mandata. Causa confermata nei log Vercel
+(`get_runtime_errors`): `generatePasswordResetCode` (`lib/clients.ts`)
+falliva su `PGRST204 — Could not find the 'reset_code_expires_at' column
+of 'clients' in the schema cache`. La colonna non era mai stata creata
+davvero su Supabase in produzione (l'SQL manuale di quel ciclo non era
+stato eseguito, nonostante fosse stato confermato come fatto) — non un
+problema di cache di PostgREST. Risolto rieseguendo l'`alter table` con
+`add column if not exists` per entrambe le colonne (`reset_code_hash`,
+`reset_code_expires_at`) piu' `notify pgrst, 'reload schema'`, verificato
+poi con un secondo test dal vivo che ha completato l'invio senza errori
+nei log.
+
+**Debito noto**: l'email di recupero (account Gmail dedicato appena
+creato, vedi sopra) arriva nella cartella spam del destinatario —
+confermato con un test reale. Non e' un bug di codice: un mittente SMTP
+nuovo, senza storico di invii ne' dominio verificato, parte con
+reputazione zero presso i filtri antispam — la stessa limitazione (nessun
+dominio proprio) gia' discussa quando si e' scartato Resend a favore di
+Gmail SMTP. Migliora da solo con l'uso (e se i destinatari segnano
+l'email come "non spam"); risolvibile in modo strutturale solo con un
+dominio verificato e un invio SPF/DKIM/DMARC allineato — da rivalutare
+se il volume di invii cresce.
 
 ## Prossimi anelli, in ordine
 

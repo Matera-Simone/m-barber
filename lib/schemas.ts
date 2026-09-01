@@ -144,15 +144,33 @@ export function normalizePhone(raw: string): string {
   return digits;
 }
 
+// Un cellulare italiano vero ha sempre 10 cifre e inizia per 3 (mai un
+// fisso, mai un numero piu' corto): applicato solo quando normalizePhone
+// ha gia' riconosciuto il numero come italiano (prefisso 39), per non
+// stringere la validazione, piu' permissiva, degli altri paesi sotto.
+// Trovato un caso reale in produzione: un cliente si era registrato con
+// "333123456" (9 cifre, non 10) — un numero inventato che il solo
+// controllo di lunghezza (8-15 cifre) lasciava passare. Non e' una vera
+// verifica di raggiungibilita' (richiederebbe un SMS/OTP, servizio a
+// pagamento, scartato per restare gratuiti) ma alza l'asticella per un
+// numero palesemente non valido.
+const ITALIAN_MOBILE_REGEX = /^3\d{9}$/;
+
 // Validazione minima indispensabile (non un parsing E.164 completo):
 // solo un controllo di lunghezza sulle cifre, condiviso da login e
 // registrazione cliente (/account).
 export const phoneSchema = z
   .string()
   .transform(normalizePhone)
-  .refine((digits) => digits.length >= PHONE_MIN_DIGITS && digits.length <= PHONE_MAX_DIGITS, {
-    message: 'Numero di telefono non valido',
-  });
+  .refine(
+    (digits) => {
+      if (digits.startsWith('39')) {
+        return ITALIAN_MOBILE_REGEX.test(digits.slice(2));
+      }
+      return digits.length >= PHONE_MIN_DIGITS && digits.length <= PHONE_MAX_DIGITS;
+    },
+    { message: 'Numero di telefono non valido' }
+  );
 
 // Login: numero + password. Il vincolo di lunghezza minima sulla password
 // non serve qui (arriva sempre gia' rispettato dalla registrazione), ma

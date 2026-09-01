@@ -3,6 +3,7 @@ import {
   availabilityFormSchema,
   clientRegisterFormSchema,
   normalizePhone,
+  phoneSchema,
   serviceFormSchema,
 } from '@/lib/schemas';
 
@@ -49,6 +50,37 @@ describe('clientRegisterFormSchema', () => {
     });
 
     expect(result.success).toBe(false);
+  });
+
+  it('bug reale riprodotto: rifiuta un numero italiano inventato (9 cifre invece di 10)', () => {
+    const result = clientRegisterFormSchema.safeParse({
+      name: 'Simone Matera',
+      phone: '333123456',
+      email: 'simone@esempio.it',
+      password: 'segreta123',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('phoneSchema', () => {
+  it('rifiuta un numero italiano con meno di 10 cifre (caso reale: 333123456)', () => {
+    expect(phoneSchema.safeParse('333123456').success).toBe(false);
+  });
+
+  it('accetta un cellulare italiano vero (10 cifre, inizia per 3)', () => {
+    const result = phoneSchema.safeParse('3664571614');
+    expect(result.success).toBe(true);
+    expect(result.success && result.data).toBe('393664571614');
+  });
+
+  it('rifiuta un numero italiano che non inizia per 3 (un fisso, non un cellulare)', () => {
+    expect(phoneSchema.safeParse('0212345678').success).toBe(false);
+  });
+
+  it('un numero di un altro paese resta soggetto solo al controllo di lunghezza', () => {
+    expect(phoneSchema.safeParse('+44 7911 123456').success).toBe(true);
   });
 });
 

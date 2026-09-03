@@ -74,7 +74,7 @@ jest.mock('@/app/components/AppointmentCancelButton', () => ({
 import AccountPage from '@/app/account/page';
 
 const TIMEZONE = 'Europe/Rome';
-const BUSINESS = { id: 'biz-1', timezone: TIMEZONE };
+const BUSINESS = { id: 'biz-1', name: 'M-Barber', timezone: TIMEZONE };
 
 function appointment(overrides: Record<string, unknown> = {}) {
   return {
@@ -126,25 +126,42 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(mockFindActiveAppointments).not.toHaveBeenCalled();
   });
 
-  it('mostra il nome del cliente se noto, senza mostrare informazioni tecniche (telefono)', async () => {
+  it('mostra solo il primo nome del cliente se noto, senza mostrare informazioni tecniche (telefono)', async () => {
     mockGetClientName.mockResolvedValue('Simone Matera');
 
     render(await AccountPage());
 
-    expect(screen.getByText(/Ciao, Simone Matera/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Ciao Simone/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Matera/)).not.toBeInTheDocument();
     expect(screen.queryByText(/393664571614/)).not.toBeInTheDocument();
   });
 
-  it('mostra un saluto generico se il nome non e ancora noto', async () => {
+  it('mostra il nome del salone nel sottotitolo, dato reale non inventato', async () => {
     render(await AccountPage());
 
-    expect(screen.getByRole('heading', { name: 'Bentornato' })).toBeInTheDocument();
+    expect(screen.getByText('Bentornato da M-Barber')).toBeInTheDocument();
+  });
+
+  it('mostra un saluto generico (nessun nome) se il nome del cliente non e ancora noto', async () => {
+    render(await AccountPage());
+
+    expect(screen.getByRole('heading', { name: 'Ciao \u{1F44B}' })).toBeInTheDocument();
+  });
+
+  it('bug reale prevenuto: senza business non inventa un nome del salone, ricade su un sottotitolo generico', async () => {
+    mockGetBusiness.mockResolvedValue(null);
+    mockFindActiveAppointments.mockResolvedValue([appointment({ serviceName: 'Taglio' })]);
+
+    render(await AccountPage());
+
+    expect(screen.getByText('Bentornato')).toBeInTheDocument();
+    expect(screen.queryByText(/Bentornato da/)).not.toBeInTheDocument();
   });
 
   it('stato vuoto: nessuna prenotazione mostra la CTA per prenotare', async () => {
     render(await AccountPage());
 
-    expect(screen.getByText('Nessun appuntamento in programma')).toBeInTheDocument();
+    expect(screen.getByText('Non hai ancora appuntamenti.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Prenota il tuo prossimo taglio/ })).toHaveAttribute(
       'href',
       '/account/prenota'
@@ -268,10 +285,11 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(screen.getByRole('link', { name: /Shampoo e Taglio/ })).toBeInTheDocument();
   });
 
-  it('senza storico e senza servizi configurati, non mostra "Prenota di nuovo"', async () => {
+  it('bug reale corretto: catalogo vuoto mostra un messaggio onesto, non una sezione assente', async () => {
     render(await AccountPage());
 
-    expect(screen.queryByText('Prenota di nuovo')).not.toBeInTheDocument();
+    expect(screen.getByText('Prenota di nuovo')).toBeInTheDocument();
+    expect(screen.getByText('Nessun servizio disponibile al momento.')).toBeInTheDocument();
   });
 
   it('"Ultimo appuntamento": mostra l-ultima prenotazione passata con una CTA che riusa lo stesso servizio', async () => {

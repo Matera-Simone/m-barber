@@ -85,15 +85,15 @@ function StepIndicator({ current }: { current: Step }) {
   const currentIndex = STEP_INDICATOR.findIndex((s) => s.key === current);
 
   return (
-    <ol className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap text-xs">
+    <ol className="flex items-center gap-2 overflow-x-auto whitespace-nowrap text-xs">
       {STEP_INDICATOR.map((s, i) => (
-        <li key={s.key} className="flex flex-shrink-0 items-center gap-1.5">
+        <li key={s.key} className="flex flex-shrink-0 items-center gap-2">
           <span
             aria-current={i === currentIndex ? 'step' : undefined}
-            className={`flex items-center gap-1.5 ${i === currentIndex ? 'font-medium text-rust' : 'text-ink/40'}`}
+            className={`flex items-center gap-1.5 ${i === currentIndex ? 'font-semibold text-rust' : 'text-ink/40'}`}
           >
             <span
-              className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full text-[10px] ${
+              className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[11px] ${
                 i === currentIndex ? 'bg-rust text-white' : 'bg-hairline/60 text-ink/50'
               }`}
             >
@@ -262,7 +262,7 @@ export default function BookingFlow({
           <button
             type="button"
             onClick={handleBack}
-            className="-ml-2 mb-3 flex items-center gap-1 rounded-lg px-2 py-2 text-sm text-ink/60 transition-colors hover:bg-hairline/40 hover:text-ink"
+            className="-ml-2 mb-3 flex min-h-[44px] items-center gap-1 rounded-lg px-3 py-2 text-sm text-ink/60 transition-colors hover:bg-hairline/40 hover:text-ink active:bg-hairline/40"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             Indietro
@@ -273,8 +273,8 @@ export default function BookingFlow({
 
         {step === 'service' && (
           <>
-            <h1 className="mt-3 font-heading text-2xl text-ink">Prenota il tuo appuntamento</h1>
-            <p className="mt-1 text-sm text-ink/60">Scegli il servizio che vuoi prenotare</p>
+            <h1 className="mt-3 font-heading text-2xl text-ink">Cosa vuoi fare oggi?</h1>
+            <p className="mt-1 text-sm text-ink/60">Scegli il servizio.</p>
           </>
         )}
 
@@ -434,9 +434,12 @@ export default function BookingFlow({
             })}
           </div>
 
-          <p className="mt-6 text-xs font-medium uppercase tracking-wide text-ink/50">
-            Orari disponibili — {formatDayHeader(dayKey, timezone)}
-          </p>
+          <div className="mt-6">
+            <p className="font-heading text-lg text-ink">{formatDayHeader(dayKey, timezone)}</p>
+            <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-ink/50">
+              Disponibilità
+            </p>
+          </div>
 
           <div className="mt-3 flex-1">
             {slotsState.status === 'loading' && (
@@ -477,17 +480,23 @@ export default function BookingFlow({
 
       {step === 'confirm' && selectedService && selectedSlot && (
         <section className="flex flex-1 flex-col">
-          <div className="rounded-2xl border border-hairline bg-surface p-5">
-            <div className="flex items-center gap-3">
-              <div className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-xl">
+          <div className="rounded-2xl border border-rust/30 bg-surface p-5">
+            <div className="flex items-start gap-3">
+              <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-xl">
                 <ServiceIllustration name={selectedService.name} />
               </div>
               <div className="min-w-0">
-                <p className="font-heading text-xl leading-tight text-ink">{selectedService.name}</p>
-                <p className="mt-1 text-sm text-ink/70">{formatDayHeader(dayKey, timezone)}</p>
+                <p className="font-heading text-lg leading-tight text-ink">{selectedService.name}</p>
+                <p className="mt-1 text-sm uppercase tracking-wide text-ink/70">
+                  {formatDayHeader(dayKey, timezone)}
+                </p>
               </div>
             </div>
-            <p className="mt-4 font-mono text-3xl text-ink">{formatTimeOnly(selectedSlot, timezone)}</p>
+            {/* L-orario e' l-informazione piu' evidente della card (brief),
+                stessa gerarchia gia' usata per "Prossimo appuntamento"
+                nella Home cliente: mono, molto grande, subito sotto il
+                servizio/giorno. */}
+            <p className="mt-4 font-mono text-4xl text-ink">{formatTimeOnly(selectedSlot, timezone)}</p>
             <p className="mt-2 text-sm text-ink/60">
               {selectedService.durationMinutes} min
               {selectedService.priceEuros !== null ? ` · ${selectedService.priceEuros} €` : ''}

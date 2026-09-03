@@ -60,48 +60,65 @@ export async function updateAssistantSettingsAction(input: unknown): Promise<Act
   return { success: true };
 }
 
-// I servizi usano form nativi (nessun JS client): niente da mostrare
-// inline se la validazione fallisce, ma Zod resta comunque il controllo
-// server-side che impedisce di scrivere dati incoerenti su Supabase.
-export async function createServiceAction(formData: FormData): Promise<void> {
+// Bug reale corretto: prima restituivano Promise<void> (nessun segnale
+// di successo/errore, solo un console.error silenzioso). ServicesSection
+// chiama queste action direttamente e chiude la modale di modifica dopo
+// l'await — senza un esito vero, chiudeva la modale anche quando il
+// salvataggio falliva davvero, un successo finto (principio 7, CLAUDE.md:
+// il testo/la UI non e' mai piu' permissivo dell'esito reale). Stesso
+// pattern ActionResult gia' usato da updateAvailabilityAction/
+// updateAssistantSettingsAction sopra — stessa validazione Zod invariata.
+export async function createServiceAction(formData: FormData): Promise<ActionResult> {
   const parsed = serviceFormSchema.safeParse({
     name: formData.get('name'),
     durationMinutes: formData.get('durationMinutes'),
     priceEuros: formData.get('priceEuros'),
   });
   if (!parsed.success) {
-    console.error('Dati servizio non validi (creazione):', parsed.error.issues);
-    return;
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Dati non validi.' };
   }
 
   const business = await getBusiness();
   if (!business) {
-    console.error('Impossibile creare il servizio: configurazione del salone non trovata.');
-    return;
+    return { success: false, error: 'Configurazione del salone non trovata.' };
   }
 
-  await createService(business.id, parsed.data);
+  const ok = await createService(business.id, parsed.data);
+  if (!ok) {
+    return { success: false, error: 'Errore nel creare il servizio. Riprova.' };
+  }
+
   revalidatePath('/');
+  return { success: true };
 }
 
-export async function updateServiceAction(id: string, formData: FormData): Promise<void> {
+export async function updateServiceAction(id: string, formData: FormData): Promise<ActionResult> {
   const parsed = serviceFormSchema.safeParse({
     name: formData.get('name'),
     durationMinutes: formData.get('durationMinutes'),
     priceEuros: formData.get('priceEuros'),
   });
   if (!parsed.success) {
-    console.error('Dati servizio non validi (modifica):', parsed.error.issues);
-    return;
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Dati non validi.' };
   }
 
-  await updateService(id, parsed.data);
+  const ok = await updateService(id, parsed.data);
+  if (!ok) {
+    return { success: false, error: 'Errore nel salvare il servizio. Riprova.' };
+  }
+
   revalidatePath('/');
+  return { success: true };
 }
 
-export async function deleteServiceAction(id: string): Promise<void> {
-  await deleteService(id);
+export async function deleteServiceAction(id: string): Promise<ActionResult> {
+  const ok = await deleteService(id);
+  if (!ok) {
+    return { success: false, error: "Errore nell'eliminare il servizio. Riprova." };
+  }
+
   revalidatePath('/');
+  return { success: true };
 }
 
 // subscriptionJson arriva da PushSubscription.toJSON() nel browser: non

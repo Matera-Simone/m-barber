@@ -30,6 +30,9 @@ const SERVICES: ServiceRecord[] = [
 describe('ServicesSection', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCreateServiceAction.mockResolvedValue({ success: true });
+    mockUpdateServiceAction.mockResolvedValue({ success: true });
+    mockDeleteServiceAction.mockResolvedValue({ success: true });
   });
 
   it('mostra ogni servizio come riga leggibile (nome, durata, prezzo), non un form sempre aperto', () => {
@@ -147,5 +150,47 @@ describe('ServicesSection', () => {
 
     expect(screen.queryByRole('heading', { name: 'Modifica servizio' })).not.toBeInTheDocument();
     expect(mockUpdateServiceAction).not.toHaveBeenCalled();
+  });
+
+  it('bug reale corretto: se il salvataggio fallisce, mostra l-errore e NON chiude la modale (mai un finto successo)', async () => {
+    mockUpdateServiceAction.mockResolvedValue({ success: false, error: 'Errore nel salvare il servizio. Riprova.' });
+    const user = userEvent.setup();
+    render(<ServicesSection services={SERVICES} />);
+
+    await user.click(screen.getByRole('button', { name: 'Modifica Taglio' }));
+    await user.click(screen.getByRole('button', { name: 'Salva' }));
+
+    expect(await screen.findByText('Errore nel salvare il servizio. Riprova.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Modifica servizio' })).toBeInTheDocument();
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('bug reale corretto: se l-eliminazione fallisce, mostra l-errore e NON chiude la modale', async () => {
+    mockDeleteServiceAction.mockResolvedValue({ success: false, error: "Errore nell'eliminare il servizio. Riprova." });
+    const user = userEvent.setup();
+    render(<ServicesSection services={SERVICES} />);
+
+    await user.click(screen.getByRole('button', { name: 'Modifica Taglio' }));
+    await user.click(screen.getByRole('button', { name: 'Elimina' }));
+
+    expect(await screen.findByText("Errore nell'eliminare il servizio. Riprova.")).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Modifica servizio' })).toBeInTheDocument();
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('bug reale corretto: se la creazione fallisce, mostra l-errore e la modale "Nuovo servizio" resta aperta', async () => {
+    mockCreateServiceAction.mockResolvedValue({ success: false, error: 'Errore nel creare il servizio. Riprova.' });
+    const user = userEvent.setup();
+    render(<ServicesSection services={SERVICES} />);
+
+    await user.click(screen.getByRole('button', { name: '+ Aggiungi servizio' }));
+    await user.type(screen.getByLabelText('Nome'), 'Rasatura');
+    await user.type(screen.getByLabelText('Durata (min)'), '20');
+    await user.type(screen.getByLabelText('Prezzo (€)'), '10');
+    await user.click(screen.getByRole('button', { name: 'Aggiungi servizio' }));
+
+    expect(await screen.findByText('Errore nel creare il servizio. Riprova.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Nuovo servizio' })).toBeInTheDocument();
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 });

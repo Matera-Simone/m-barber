@@ -164,11 +164,21 @@ Debiti noti: whitelist ed escalation restano solo istruzioni nel prompt,
 non logica vera; una durata di servizio configurata male (non multipla
 della granularita' dello slot) viene arrotondata per eccesso in
 silenzio — solo un `console.warn`, ora almeno visibile modificando il
-servizio dalla dashboard; e la dashboard stessa non ha autenticazione —
-chiunque conosca l'URL puo' leggere e modificare configurazione e
-servizi, e vedere le prenotazioni. Decisione consapevole per procedere
-piu' in fretta in questa fase: va risolta prima di qualunque esposizione
-pubblica del progetto. Con `NOTIFY_OWNER_ENABLED=false`, gli avvisi di
+servizio dalla dashboard.
+
+Correzione a una nota precedente di questo stesso paragrafo: qui si
+diceva che la dashboard admin non avesse autenticazione. Non e' (piu')
+vero, verificato leggendo `middleware.ts` — ne' `/` ne' `/impostazioni`
+sono in `PUBLIC_PATHS`, quindi chi non ha una sessione Supabase Auth
+valida viene rediretto a `/login`, con lo stesso comportamento coperto
+esplicitamente dai test di `middleware.test.ts` (incluso il caso limite
+"Supabase non risponde in tempo → trattato come non autenticato",
+dall'incidente descritto piu' sotto). La nota era rimasta scritta cosi'
+da una fase iniziale del progetto e non era mai stata aggiornata dopo
+che il login admin era stato davvero implementato — un caso reale di
+documentazione non piu' fedele al codice, non solo un rischio teorico.
+
+Con `NOTIFY_OWNER_ENABLED=false`, gli avvisi di
 disallineamento calendario/bookkeeping (i messaggi "ATTENZIONE") non
 sono visibili al professionista in nessun modo — solo nei log del
 server, mai su WhatsApp: limite accettato per questa fase, da

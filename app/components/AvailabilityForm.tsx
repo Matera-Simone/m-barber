@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useRouter } from 'next/navigation';
 import { updateAvailabilityAction } from '@/app/actions';
+import Modal from '@/app/components/Modal';
 import type { BusinessRecord } from '@/lib/businesses';
 import { availabilityFormSchema, type AvailabilityFormValues } from '@/lib/schemas';
 import { WEEKDAY_ABBR_IT, weeklyHoursToFormValues } from '@/lib/weeklyHours';
@@ -15,10 +16,12 @@ const WEEKDAY_FULL_IT = ['Lunedi', 'Martedi', 'Mercoledi', 'Giovedi', 'Venerdi',
 // automaticamente l'intera pagina quando si tocca un input — bug reale
 // verificato, la dashboard sembrava "rotta" su iPhone appena si toccava
 // un campo, non per overflow ma per questo zoom automatico del browser.
+// py-3 (non py-2): tap target piu' comodo su mobile.
 const inputClassName =
-  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20 disabled:opacity-40';
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-3 text-base sm:py-2 sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20 disabled:opacity-40';
 const labelClassName = 'block text-xs font-medium text-ink/60';
 const errorClassName = 'mt-1 text-sm text-brick';
+const fasciaEyebrowClassName = 'text-xs font-semibold uppercase tracking-wide text-ink/50';
 
 function summarizeDay(day: {
   closed: boolean;
@@ -92,7 +95,7 @@ export default function AvailabilityForm({ business }: { business: BusinessRecor
             key={label}
             type="button"
             onClick={() => setOpenDayIndex(index)}
-            className="flex w-full items-center justify-between rounded-lg border border-hairline bg-paper px-4 py-3 text-left transition-colors hover:border-rust/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg bg-paper px-4 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-acid focus-visible:ring-offset-2"
           >
             <span className="font-heading text-sm text-ink">{label}</span>
             <span className="flex items-center gap-2 text-sm text-ink/60">
@@ -104,49 +107,31 @@ export default function AvailabilityForm({ business }: { business: BusinessRecor
       </div>
 
       {openDayIndex !== null && openDay && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div
-            onClick={() => setOpenDayIndex(null)}
-            aria-hidden="true"
-            className="absolute inset-0 bg-black/70"
+        <Modal title={WEEKDAY_FULL_IT[openDayIndex]} onClose={() => setOpenDayIndex(null)}>
+          <Controller
+            control={control}
+            name={`days.${openDayIndex}.closed`}
+            render={({ field }) => (
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg text-sm text-ink/80 transition-colors hover:bg-hairline/20 active:bg-hairline/20">
+                <input
+                  type="checkbox"
+                  checked={field.value}
+                  onChange={(e) => field.onChange(e.target.checked)}
+                  className="h-5 w-5 flex-shrink-0 accent-rust"
+                />
+                Giorno chiuso
+              </label>
+            )}
           />
-          <div className="relative w-full max-w-sm rounded-xl border border-hairline bg-surface p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-heading text-lg text-ink">{WEEKDAY_FULL_IT[openDayIndex]}</h2>
-              <button
-                type="button"
-                onClick={() => setOpenDayIndex(null)}
-                aria-label="Chiudi"
-                className="flex h-9 w-9 items-center justify-center rounded-full text-ink/60 transition-colors hover:bg-hairline/40 hover:text-ink"
-              >
-                ✕
-              </button>
-            </div>
 
-            <div className="mt-4">
-              <Controller
-                control={control}
-                name={`days.${openDayIndex}.closed`}
-                render={({ field }) => (
-                  <label className="flex items-center gap-2 text-sm text-ink/70">
-                    <input
-                      type="checkbox"
-                      checked={field.value}
-                      onChange={(e) => field.onChange(e.target.checked)}
-                      className="h-4 w-4 accent-rust"
-                    />
-                    Chiuso
-                  </label>
-                )}
-              />
-            </div>
-
-            {!openDay.closed && (
-              <div className="mt-3 space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
+          {!openDay.closed && (
+            <div className="mt-2 space-y-5">
+              <div>
+                <p className={fasciaEyebrowClassName}>Prima fascia</p>
+                <div className="mt-2 grid grid-cols-2 gap-3">
                   <div>
                     <label htmlFor={`days.${openDayIndex}.window1Start`} className={labelClassName}>
-                      Apertura
+                      Apertura<span className="sr-only"> prima fascia</span>
                     </label>
                     <input
                       id={`days.${openDayIndex}.window1Start`}
@@ -157,7 +142,7 @@ export default function AvailabilityForm({ business }: { business: BusinessRecor
                   </div>
                   <div>
                     <label htmlFor={`days.${openDayIndex}.window1End`} className={labelClassName}>
-                      Chiusura
+                      Chiusura<span className="sr-only"> prima fascia</span>
                     </label>
                     <input
                       id={`days.${openDayIndex}.window1End`}
@@ -170,11 +155,14 @@ export default function AvailabilityForm({ business }: { business: BusinessRecor
                     )}
                   </div>
                 </div>
+              </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <p className={fasciaEyebrowClassName}>Seconda fascia</p>
+                <div className="mt-2 grid grid-cols-2 gap-3">
                   <div>
                     <label htmlFor={`days.${openDayIndex}.window2Start`} className={labelClassName}>
-                      Seconda fascia, es. dopo pausa pranzo (inizio)
+                      Apertura<span className="sr-only"> seconda fascia</span>
                     </label>
                     <input
                       id={`days.${openDayIndex}.window2Start`}
@@ -185,7 +173,7 @@ export default function AvailabilityForm({ business }: { business: BusinessRecor
                   </div>
                   <div>
                     <label htmlFor={`days.${openDayIndex}.window2End`} className={labelClassName}>
-                      Seconda fascia (fine)
+                      Chiusura<span className="sr-only"> seconda fascia</span>
                     </label>
                     <input
                       id={`days.${openDayIndex}.window2End`}
@@ -201,29 +189,29 @@ export default function AvailabilityForm({ business }: { business: BusinessRecor
                     )}
                   </div>
                 </div>
-                <p className="text-xs text-ink/50">
-                  Lascia entrambi vuoti se non c&apos;e&apos; una pausa: il giorno resta aperto senza
-                  interruzioni.
-                </p>
               </div>
-            )}
 
-            <button
-              type="button"
-              onClick={() => setOpenDayIndex(null)}
-              className="mt-5 w-full rounded-lg bg-rust px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rust-hover"
-            >
-              Fatto
-            </button>
-          </div>
-        </div>
+              <p className="text-xs text-ink/50">
+                Lascia vuota la seconda fascia se lavori con un solo turno.
+              </p>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setOpenDayIndex(null)}
+            className="mt-5 w-full rounded-lg bg-rust px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-rust-hover active:bg-rust-hover"
+          >
+            Fatto
+          </button>
+        </Modal>
       )}
 
       <div className="flex items-center gap-3">
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-lg bg-rust px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2 disabled:opacity-50"
+          className="rounded-lg bg-acid px-4 py-3 text-sm font-medium text-black transition-colors hover:bg-acid-hover active:bg-acid-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-acid focus-visible:ring-offset-2 disabled:opacity-50"
         >
           {isSubmitting ? 'Salvataggio...' : 'Salva'}
         </button>

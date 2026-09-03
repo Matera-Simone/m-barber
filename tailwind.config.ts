@@ -23,6 +23,12 @@ const config: Config = {
         rust: { DEFAULT: '#B8722E', hover: '#9C5F26' },
         moss: { DEFAULT: '#2E6F64', hover: '#255A51' },
         brick: { DEFAULT: '#B23B2E', hover: '#8F2F25' },
+        // Verde acido: accento su richiesta esplicita per i CTA principali
+        // ("Nuovo appuntamento", "Salva") e per segnalare in modo sempre
+        // visibile (non solo all'hover) quali elementi di /impostazioni
+        // sono toccabili — testo nero sopra, mai bianco (contrasto basso
+        // su un verde cosi' chiaro).
+        acid: { DEFAULT: '#C6FF00', hover: '#AEDB00' },
       },
       fontFamily: {
         heading: ['var(--font-heading)', 'serif'],

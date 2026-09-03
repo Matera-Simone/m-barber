@@ -22,13 +22,10 @@ export default async function Impostazioni() {
 
   return (
     <AdminShell>
-      <main className="mx-auto max-w-3xl space-y-8 p-6 sm:p-10">
+      <main className="mx-auto max-w-[1100px] space-y-8 px-4 py-6 sm:space-y-10 sm:px-10 sm:py-12">
         <header>
-          <h1 className="font-heading text-2xl text-ink">Configurazione del salone</h1>
-          <p className="mt-1 text-sm text-ink/60">
-            Queste impostazioni guidano l&apos;assistente virtuale su WhatsApp. Il calendario
-            resta quello di Google Calendar: qui non si prenota, si configura.
-          </p>
+          <h1 className="font-heading text-2xl text-ink">Impostazioni</h1>
+          <p className="mt-1 text-sm text-ink/60">Gestisci orari, servizi e assistente WhatsApp.</p>
         </header>
 
         <section aria-labelledby="availability-heading" className={SECTION_CLASSNAME}>
@@ -42,9 +39,9 @@ export default async function Impostazioni() {
         </section>
 
         <section aria-labelledby="services-heading" className={SECTION_CLASSNAME}>
-          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Catalogo</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Servizi</p>
           <h2 id="services-heading" className="mt-1 font-heading text-xl text-ink">
-            Cosa vendo
+            I servizi che offri ai clienti.
           </h2>
           <div className="mt-6">
             <ServicesSection services={services} />
@@ -52,9 +49,11 @@ export default async function Impostazioni() {
         </section>
 
         <section aria-labelledby="assistant-heading" className={SECTION_CLASSNAME}>
-          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">Assistente</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-ink/50">
+            Assistente WhatsApp
+          </p>
           <h2 id="assistant-heading" className="mt-1 font-heading text-xl text-ink">
-            Come si comporta il mio assistente
+            Configura come deve gestire le richieste dei tuoi clienti.
           </h2>
           <div className="mt-6">
             <AssistantSettingsForm business={business} />

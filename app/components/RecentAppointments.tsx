@@ -232,7 +232,7 @@ export default function RecentAppointments({
           href={calendarUrl}
           target="_blank"
           rel="noreferrer"
-          className="mt-5 inline-block rounded-lg bg-rust px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover active:bg-rust-hover"
+          className="mt-5 inline-block rounded-lg bg-acid px-4 py-2.5 text-sm font-medium text-black transition-colors hover:bg-acid-hover active:bg-acid-hover"
         >
           + Nuovo appuntamento
         </a>

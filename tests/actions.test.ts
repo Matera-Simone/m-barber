@@ -236,7 +236,7 @@ describe('createServiceAction', () => {
     formData.set('durationMinutes', '30');
     formData.set('priceEuros', '13');
 
-    await createServiceAction(formData);
+    const result = await createServiceAction(formData);
 
     expect(mockCreateService).toHaveBeenCalledWith('biz-1', {
       name: 'Taglio',
@@ -244,17 +244,32 @@ describe('createServiceAction', () => {
       priceEuros: 13,
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
+    expect(result).toEqual({ success: true });
   });
 
-  it('non scrive nulla se i dati non sono validi', async () => {
+  it('non scrive nulla se i dati non sono validi, e restituisce l-errore invece di un finto successo', async () => {
     const formData = new FormData();
     formData.set('name', '');
     formData.set('durationMinutes', '30');
     formData.set('priceEuros', '13');
 
-    await createServiceAction(formData);
+    const result = await createServiceAction(formData);
 
     expect(mockCreateService).not.toHaveBeenCalled();
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+
+  it('bug reale corretto: se il salvataggio fallisce su Supabase, restituisce un errore invece di un finto successo', async () => {
+    mockCreateService.mockResolvedValue(false);
+    const formData = new FormData();
+    formData.set('name', 'Taglio');
+    formData.set('durationMinutes', '30');
+    formData.set('priceEuros', '13');
+
+    const result = await createServiceAction(formData);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockRevalidatePath).not.toHaveBeenCalled();
   });
 });
 
@@ -270,7 +285,7 @@ describe('updateServiceAction', () => {
     formData.set('durationMinutes', '45');
     formData.set('priceEuros', '20');
 
-    await updateServiceAction('s1', formData);
+    const result = await updateServiceAction('s1', formData);
 
     expect(mockUpdateService).toHaveBeenCalledWith('s1', {
       name: 'Taglio uomo',
@@ -278,17 +293,32 @@ describe('updateServiceAction', () => {
       priceEuros: 20,
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
+    expect(result).toEqual({ success: true });
   });
 
-  it('non scrive nulla se i dati non sono validi', async () => {
+  it('non scrive nulla se i dati non sono validi, e restituisce l-errore invece di un finto successo', async () => {
     const formData = new FormData();
     formData.set('name', 'Taglio');
     formData.set('durationMinutes', '0');
     formData.set('priceEuros', '13');
 
-    await updateServiceAction('s1', formData);
+    const result = await updateServiceAction('s1', formData);
 
     expect(mockUpdateService).not.toHaveBeenCalled();
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+
+  it('bug reale corretto: se il salvataggio fallisce su Supabase, restituisce un errore invece di un finto successo', async () => {
+    mockUpdateService.mockResolvedValue(false);
+    const formData = new FormData();
+    formData.set('name', 'Taglio');
+    formData.set('durationMinutes', '30');
+    formData.set('priceEuros', '13');
+
+    const result = await updateServiceAction('s1', formData);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockRevalidatePath).not.toHaveBeenCalled();
   });
 });
 
@@ -299,10 +329,20 @@ describe('deleteServiceAction', () => {
   });
 
   it('elimina il servizio corretto e rivalida', async () => {
-    await deleteServiceAction('s1');
+    const result = await deleteServiceAction('s1');
 
     expect(mockDeleteService).toHaveBeenCalledWith('s1');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
+    expect(result).toEqual({ success: true });
+  });
+
+  it('bug reale corretto: se la cancellazione fallisce su Supabase, restituisce un errore invece di un finto successo', async () => {
+    mockDeleteService.mockResolvedValue(false);
+
+    const result = await deleteServiceAction('s1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockRevalidatePath).not.toHaveBeenCalled();
   });
 });
 

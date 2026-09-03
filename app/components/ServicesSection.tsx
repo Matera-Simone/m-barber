@@ -21,10 +21,15 @@ const fieldLabelClassName = 'block text-xs font-medium text-ink/60';
 // Stesso pattern gia' usato da AvailabilityForm/AssistantSettingsForm:
 // la Server Action viene chiamata direttamente (non via action= nativo
 // del form), cosi' si puo' chiudere la modale e fare router.refresh()
-// dopo che la chiamata e' davvero completata — nessuna nuova API,
-// nessun nuovo segnale di successo introdotto, le tre action restano
-// esattamente le stesse (createServiceAction/updateServiceAction/
-// deleteServiceAction, Promise<void>, validazione invariata).
+// solo dopo un esito davvero positivo.
+//
+// Bug reale corretto: createServiceAction/updateServiceAction/
+// deleteServiceAction restituivano Promise<void> (nessun segnale di
+// successo/errore) — la modale si chiudeva sempre, anche quando il
+// salvataggio falliva per davvero (dati non validi, errore Supabase),
+// un finto successo che viola il principio 7 di CLAUDE.md. Le tre
+// action ora restituiscono ActionResult: la modale resta aperta e
+// mostra l'errore reale se il salvataggio non va a buon fine.
 function ServiceForm({
   service,
   onClose,
@@ -35,14 +40,23 @@ function ServiceForm({
   const router = useRouter();
   const isEditing = service !== null;
   const idPrefix = service?.id ?? 'new';
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setServerError(null);
+    setIsSubmitting(true);
     const formData = new FormData(event.currentTarget);
-    if (isEditing) {
-      await updateServiceAction(service.id, formData);
-    } else {
-      await createServiceAction(formData);
+    const result = isEditing
+      ? await updateServiceAction(service.id, formData)
+      : await createServiceAction(formData);
+    setIsSubmitting(false);
+
+    if (!result.success) {
+      setServerError(result.error);
+      return;
     }
     onClose();
     router.refresh();
@@ -50,7 +64,15 @@ function ServiceForm({
 
   async function handleDelete() {
     if (!isEditing) return;
-    await deleteServiceAction(service.id);
+    setServerError(null);
+    setIsDeleting(true);
+    const result = await deleteServiceAction(service.id);
+    setIsDeleting(false);
+
+    if (!result.success) {
+      setServerError(result.error);
+      return;
+    }
     onClose();
     router.refresh();
   }
@@ -104,20 +126,24 @@ function ServiceForm({
         </div>
       </div>
 
+      {serverError && <p className="text-sm text-brick">{serverError}</p>}
+
       <button
         type="submit"
-        className="w-full rounded-lg bg-acid px-4 py-3 text-sm font-medium text-black transition-colors hover:bg-acid-hover active:bg-acid-hover"
+        disabled={isSubmitting || isDeleting}
+        className="w-full rounded-lg bg-acid px-4 py-3 text-sm font-medium text-black transition-colors hover:bg-acid-hover active:bg-acid-hover disabled:opacity-50"
       >
-        {isEditing ? 'Salva' : 'Aggiungi servizio'}
+        {isSubmitting ? 'Salvataggio...' : isEditing ? 'Salva' : 'Aggiungi servizio'}
       </button>
 
       {isEditing && (
         <button
           type="button"
           onClick={handleDelete}
-          className="w-full rounded-lg border border-brick px-4 py-3 text-sm font-medium text-brick transition-colors hover:bg-brick hover:text-white active:bg-brick active:text-white"
+          disabled={isSubmitting || isDeleting}
+          className="w-full rounded-lg border border-brick px-4 py-3 text-sm font-medium text-brick transition-colors hover:bg-brick hover:text-white active:bg-brick active:text-white disabled:opacity-50"
         >
-          Elimina
+          {isDeleting ? 'Elimino...' : 'Elimina'}
         </button>
       )}
     </form>

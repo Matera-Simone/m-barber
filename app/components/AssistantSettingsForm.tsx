@@ -13,7 +13,7 @@ import { assistantSettingsFormSchema, type AssistantSettingsFormValues } from '@
 // verificato, la dashboard sembrava "rotta" su iPhone appena si toccava
 // un campo, non per overflow ma per questo zoom automatico del browser.
 const inputClassName =
-  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-3 text-base sm:py-2 sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
 const labelClassName = 'block text-sm font-medium text-ink/80';
 const errorClassName = 'mt-1 text-sm text-brick';
 
@@ -53,15 +53,19 @@ export default function AssistantSettingsForm({ business }: { business: Business
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="minNoticeHours" className={labelClassName}>
-            Preavviso minimo (ore)
+            Preavviso minimo
           </label>
-          <input
-            id="minNoticeHours"
-            type="number"
-            min={0}
-            {...register('minNoticeHours')}
-            className={inputClassName}
-          />
+          <p className="mt-0.5 text-xs text-ink/50">Quanto prima deve essere fatta una prenotazione?</p>
+          <div className="mt-1.5 flex items-center gap-2">
+            <input
+              id="minNoticeHours"
+              type="number"
+              min={0}
+              {...register('minNoticeHours')}
+              className={`${inputClassName} mt-0 w-20`}
+            />
+            <span className="text-sm text-ink/60">ore</span>
+          </div>
           {errors.minNoticeHours && <p className={errorClassName}>{errors.minNoticeHours.message}</p>}
           <p className="mt-1 text-xs text-ink/50">
             Sotto questa soglia, l&apos;assistente non decide da solo: ti avvisa e aspetta te.
@@ -70,8 +74,9 @@ export default function AssistantSettingsForm({ business }: { business: Business
 
         <div>
           <label htmlFor="ownerPhoneNumber" className={labelClassName}>
-            Numero del professionista
+            Numero WhatsApp
           </label>
+          <p className="mt-0.5 text-xs text-ink/50">Il numero a cui arrivano le richieste.</p>
           <input
             id="ownerPhoneNumber"
             type="tel"
@@ -79,14 +84,11 @@ export default function AssistantSettingsForm({ business }: { business: Business
             {...register('ownerPhoneNumber')}
             className={`${inputClassName} font-mono`}
           />
-          <p className="mt-1 text-xs text-ink/50">
-            Riceve un messaggio WhatsApp a ogni prenotazione, spostamento o cancellazione.
-          </p>
         </div>
       </div>
 
-      <details className="rounded-lg border border-hairline p-4">
-        <summary className="cursor-pointer text-sm font-medium text-ink/80">
+      <details className="rounded-lg border border-acid/70 p-4">
+        <summary className="flex min-h-[44px] cursor-pointer items-center text-sm font-medium text-ink/80 [&::marker]:text-acid">
           Impostazioni avanzate
         </summary>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -134,7 +136,7 @@ export default function AssistantSettingsForm({ business }: { business: Business
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-lg bg-rust px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2 disabled:opacity-50"
+          className="rounded-lg bg-acid px-4 py-3 text-sm font-medium text-black transition-colors hover:bg-acid-hover active:bg-acid-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-acid focus-visible:ring-offset-2 disabled:opacity-50"
         >
           {isSubmitting ? 'Salvataggio...' : 'Salva'}
         </button>

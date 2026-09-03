@@ -71,9 +71,9 @@ describe('AvailabilityForm', () => {
     await openDayModal(user, 'Mar');
 
     expect(screen.getByRole('heading', { name: 'Martedi' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Chiuso' })).not.toBeChecked();
-    expect(screen.getByLabelText('Apertura')).toHaveValue('09:00');
-    expect(screen.getByLabelText('Chiusura')).toHaveValue('19:00');
+    expect(screen.getByRole('checkbox', { name: 'Giorno chiuso' })).not.toBeChecked();
+    expect(screen.getByLabelText('Apertura prima fascia')).toHaveValue('09:00');
+    expect(screen.getByLabelText('Chiusura prima fascia')).toHaveValue('19:00');
   });
 
   it('precompila la seconda fascia (pausa pranzo) quando gia configurata', async () => {
@@ -89,8 +89,8 @@ describe('AvailabilityForm', () => {
 
     await openDayModal(user, 'Mar');
 
-    expect(screen.getByLabelText('Seconda fascia, es. dopo pausa pranzo (inizio)')).toHaveValue('15:00');
-    expect(screen.getByLabelText('Seconda fascia (fine)')).toHaveValue('20:00');
+    expect(screen.getByLabelText('Apertura seconda fascia')).toHaveValue('15:00');
+    expect(screen.getByLabelText('Chiusura seconda fascia')).toHaveValue('20:00');
   });
 
   it('chiudere la modale (Fatto) aggiorna il riassunto nella riga compatta', async () => {
@@ -98,7 +98,7 @@ describe('AvailabilityForm', () => {
     render(<AvailabilityForm business={BUSINESS} />);
 
     await openDayModal(user, 'Sab');
-    const chiusura = screen.getByLabelText('Chiusura');
+    const chiusura = screen.getByLabelText('Chiusura prima fascia');
     await user.clear(chiusura);
     await user.type(chiusura, '13:30');
     await user.click(screen.getByRole('button', { name: 'Fatto' }));
@@ -112,7 +112,7 @@ describe('AvailabilityForm', () => {
     render(<AvailabilityForm business={BUSINESS} />);
 
     await openDayModal(user, 'Sab');
-    const chiusura = screen.getByLabelText('Chiusura');
+    const chiusura = screen.getByLabelText('Chiusura prima fascia');
     await user.clear(chiusura);
     await user.type(chiusura, '13:30');
     await user.click(screen.getByRole('button', { name: 'Fatto' }));
@@ -136,7 +136,7 @@ describe('AvailabilityForm', () => {
     render(<AvailabilityForm business={BUSINESS} />);
 
     await openDayModal(user, 'Mar');
-    const chiusura = screen.getByLabelText('Chiusura');
+    const chiusura = screen.getByLabelText('Chiusura prima fascia');
     await user.clear(chiusura);
     await user.type(chiusura, '08:00'); // chiusura prima dell'apertura, non valido
     await user.click(screen.getByRole('button', { name: 'Fatto' }));
@@ -156,7 +156,7 @@ describe('AvailabilityForm', () => {
     render(<AvailabilityForm business={BUSINESS} />);
 
     await openDayModal(user, 'Mar');
-    await user.type(screen.getByLabelText('Seconda fascia, es. dopo pausa pranzo (inizio)'), '13:00');
+    await user.type(screen.getByLabelText('Apertura seconda fascia'), '13:00');
     await user.click(screen.getByRole('button', { name: 'Fatto' }));
     await user.click(screen.getByRole('button', { name: /salva/i }));
 
@@ -172,11 +172,11 @@ describe('AvailabilityForm', () => {
     render(<AvailabilityForm business={BUSINESS} />);
 
     await openDayModal(user, 'Mar');
-    const chiusura = screen.getByLabelText('Chiusura');
+    const chiusura = screen.getByLabelText('Chiusura prima fascia');
     await user.clear(chiusura);
     await user.type(chiusura, '13:00');
-    await user.type(screen.getByLabelText('Seconda fascia, es. dopo pausa pranzo (inizio)'), '15:00');
-    await user.type(screen.getByLabelText('Seconda fascia (fine)'), '20:00');
+    await user.type(screen.getByLabelText('Apertura seconda fascia'), '15:00');
+    await user.type(screen.getByLabelText('Chiusura seconda fascia'), '20:00');
     await user.click(screen.getByRole('button', { name: 'Fatto' }));
     await user.click(screen.getByRole('button', { name: /salva/i }));
 

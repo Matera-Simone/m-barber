@@ -98,7 +98,7 @@ export default async function Home() {
             href={calendarUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-center rounded-lg bg-rust px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-rust-hover active:bg-rust-hover sm:flex-shrink-0"
+            className="flex items-center justify-center rounded-lg bg-acid px-4 py-3 text-sm font-medium text-black transition-colors hover:bg-acid-hover active:bg-acid-hover sm:flex-shrink-0"
           >
             + Nuovo appuntamento
           </a>

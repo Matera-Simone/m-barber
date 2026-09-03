@@ -41,8 +41,8 @@ describe('AssistantSettingsForm', () => {
   it('mostra in vista preavviso e telefono, con la spiegazione della conseguenza del preavviso', () => {
     render(<AssistantSettingsForm business={BUSINESS} />);
 
-    expect(screen.getByLabelText('Preavviso minimo (ore)')).toHaveValue(5);
-    expect(screen.getByLabelText('Numero del professionista')).toHaveValue('+390000000000');
+    expect(screen.getByLabelText('Preavviso minimo')).toHaveValue(5);
+    expect(screen.getByLabelText('Numero WhatsApp')).toHaveValue('+390000000000');
     expect(
       screen.getByText(/sotto questa soglia, l.assistente non decide da solo/i)
     ).toBeInTheDocument();
@@ -65,7 +65,7 @@ describe('AssistantSettingsForm', () => {
 
     render(<AssistantSettingsForm business={BUSINESS} />);
 
-    const minNotice = screen.getByLabelText('Preavviso minimo (ore)');
+    const minNotice = screen.getByLabelText('Preavviso minimo');
     await user.clear(minNotice);
     await user.type(minNotice, '3');
     await user.click(screen.getByRole('button', { name: /salva/i }));
@@ -85,7 +85,7 @@ describe('AssistantSettingsForm', () => {
 
     render(<AssistantSettingsForm business={BUSINESS} />);
 
-    const ownerPhone = screen.getByLabelText('Numero del professionista');
+    const ownerPhone = screen.getByLabelText('Numero WhatsApp');
     await user.clear(ownerPhone);
     await user.click(screen.getByRole('button', { name: /salva/i }));
 

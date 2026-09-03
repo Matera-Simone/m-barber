@@ -78,6 +78,13 @@ describe('BookingFlow — schermata 1 (scelta servizio)', () => {
     expect(screen.getByText(/13 €/)).toBeInTheDocument();
     expect(screen.getAllByText(/€/)).toHaveLength(1);
   });
+
+  it('mostra la copy aggiornata dell-intestazione', () => {
+    render(<BookingFlow {...DEFAULT_PROPS} />);
+
+    expect(screen.getByRole('heading', { name: 'Cosa vuoi fare oggi?' })).toBeInTheDocument();
+    expect(screen.getByText('Scegli il servizio.')).toBeInTheDocument();
+  });
 });
 
 describe('BookingFlow — initialServiceId (da "Prenota di nuovo" sulla home)', () => {
@@ -216,6 +223,15 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     await goToDayScreen(user);
 
     expect(await screen.findByText('Configurazione del salone non disponibile al momento.')).toBeInTheDocument();
+  });
+
+  it('mostra il giorno selezionato come titolo, con "Disponibilita" come eyebrow separata', async () => {
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+    await screen.findByText('11:00');
+
+    expect(screen.getByText('Giovedì 13 agosto')).toBeInTheDocument();
+    expect(screen.getByText('Disponibilità')).toBeInTheDocument();
   });
 
   it('mostra il calendario mensile del giorno iniziale, con il giorno selezionato evidenziato', async () => {

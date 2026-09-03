@@ -61,6 +61,10 @@ export default async function AccountPage() {
     ? formatRelativeDayLabel(toDayKey(new Date(next.startTime), timezone), timezone)
     : null;
 
+  // Solo il primo nome nel saluto (brief: "semplice e leggibile") — mai
+  // inventato, resta null se il nome non e' ancora noto (vedi sopra).
+  const firstName = name ? name.split(' ')[0] : null;
+
   const lastAppointment = pastAppointments[0] ?? null;
   const lastAppointmentService = lastAppointment
     ? findServiceByName(services, lastAppointment.serviceName)
@@ -81,9 +85,11 @@ export default async function AccountPage() {
       <main className="mx-auto max-w-sm px-5 pb-10 pt-6 sm:max-w-md">
         <header className="animate-fade-slide-in">
           <h1 className="font-heading text-2xl text-ink">
-            {name ? `Ciao, ${name} \u{1F44B}` : 'Bentornato'}
+            {firstName ? `Ciao ${firstName} \u{1F44B}` : 'Ciao \u{1F44B}'}
           </h1>
-          {name && <p className="mt-1 text-sm text-ink/60">Bentornato</p>}
+          <p className="mt-1 text-sm text-ink/60">
+            {business ? `Bentornato da ${business.name}` : 'Bentornato'}
+          </p>
         </header>
 
         <section className="mt-6 animate-fade-slide-in [animation-delay:60ms]">
@@ -91,7 +97,7 @@ export default async function AccountPage() {
 
           {!next ? (
             <div className="mt-2 rounded-2xl border-2 border-dashed border-hairline p-8 text-center">
-              <p className="text-sm text-ink/60">Nessun appuntamento in programma</p>
+              <p className="text-sm text-ink/60">Non hai ancora appuntamenti.</p>
               <Link
                 href="/account/prenota"
                 className="mt-4 inline-block text-sm font-medium text-rust transition-transform active:scale-95 hover:text-rust-hover"
@@ -100,10 +106,10 @@ export default async function AccountPage() {
               </Link>
             </div>
           ) : (
-            <div className="mt-2 rounded-2xl border border-rust/30 bg-gradient-to-br from-rust/20 via-rust/10 to-transparent p-5 shadow-lg shadow-black/20">
+            <div className="mt-2 rounded-2xl border border-rust/30 bg-surface p-5 shadow-lg shadow-black/20">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-3">
-                  <div className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-xl">
+                  <div className="relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-xl">
                     <ServiceIllustration name={next.serviceName} />
                   </div>
                   <div className="min-w-0">
@@ -111,7 +117,7 @@ export default async function AccountPage() {
                     <p className="mt-1 text-sm uppercase tracking-wide text-ink/70">
                       {formatDayHeader(toDayKey(new Date(next.startTime), timezone), timezone)}
                     </p>
-                    <p className="mt-1 font-mono text-2xl text-ink">
+                    <p className="mt-1 font-mono text-3xl text-ink">
                       {formatTimeOnly(next.startTime, timezone)}
                     </p>
                   </div>
@@ -156,36 +162,42 @@ export default async function AccountPage() {
           </section>
         )}
 
-        {recentServices.length > 0 && (
-          <section className="mt-8 animate-fade-slide-in [animation-delay:140ms]">
-            <p className={sectionLabelClassName}>Prenota di nuovo</p>
+        <section className="mt-8 animate-fade-slide-in [animation-delay:140ms]">
+          <p className={sectionLabelClassName}>Prenota di nuovo</p>
+          {services.length > 0 ? (
             <div className="mt-2 grid grid-cols-2 gap-3">
               {recentServices.map((service) => (
                 <Link
                   key={service.id}
                   href={`/account/prenota?servizio=${service.id}`}
-                  className="flex flex-col gap-2 rounded-xl border border-hairline bg-surface p-3 transition-colors active:scale-[0.98] hover:border-rust/50"
+                  className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface text-left text-ink transition-all active:scale-[0.98] hover:border-rust/40"
                 >
-                  <div className="relative h-10 w-10 overflow-hidden rounded-lg">
-                    <ServiceIllustration name={service.name} />
+                  {/* Stesso pattern (aspect-square + sizes="400px") gia'
+                      usato per le card servizio piu' grandi dell'app, in
+                      BookingFlow.tsx: mai un secondo stile per la stessa
+                      cosa. */}
+                  <div className="relative aspect-square w-full overflow-hidden bg-paper">
+                    <ServiceIllustration name={service.name} sizes="400px" />
                   </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-ink">{service.name}</p>
-                    <p className="text-xs text-ink/60">
+                  <div className="p-3">
+                    <span className="block truncate font-medium leading-snug">{service.name}</span>
+                    <span className="mt-0.5 block text-sm text-ink/60">
                       {service.durationMinutes} min
                       {service.priceEuros !== null ? ` · ${service.priceEuros} €` : ''}
-                    </p>
+                    </span>
                   </div>
                 </Link>
               ))}
             </div>
-          </section>
-        )}
+          ) : (
+            <p className="mt-2 text-sm text-ink/50">Nessun servizio disponibile al momento.</p>
+          )}
+        </section>
 
         {lastAppointment && (
           <section className="mt-8 animate-fade-slide-in [animation-delay:180ms]">
             <p className={sectionLabelClassName}>Ultimo appuntamento</p>
-            <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-hairline bg-surface px-4 py-3">
+            <div className="mt-2 flex items-center justify-between gap-3 border-t border-hairline pt-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-ink">{lastAppointment.serviceName}</p>
                 <p className="font-mono text-xs text-ink/60">

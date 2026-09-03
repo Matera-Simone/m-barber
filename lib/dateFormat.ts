@@ -46,7 +46,7 @@ export function addDaysToDayKey(dayKey: string, delta: number): string {
 // (usato inline in una frase, dove la minuscola e' quella corretta).
 // L'ancora a mezzogiorno UTC evita che formattare quella data in un altro
 // fuso orario la faccia scivolare sul giorno precedente o successivo.
-function formatDayLabel(dayKey: string, timezone: string): string {
+export function formatDayLabel(dayKey: string, timezone: string): string {
   const [year, month, day] = dayKey.split('-').map(Number);
   const anchor = new Date(Date.UTC(year, month - 1, day, 12));
 
@@ -93,6 +93,18 @@ export function isMorningSlot(iso: string, timezone: string): boolean {
     )
   );
   return hour < 14;
+}
+
+// "Buongiorno"/"Buonasera" per l'intestazione della dashboard admin, nel
+// fuso del salone (mai quello del server) — soglia fissa alle 18:00,
+// stessa tecnica di isMorningSlot sopra.
+export function formatGreeting(iso: string, timezone: string): string {
+  const hour = Number(
+    new Intl.DateTimeFormat('it-IT', { timeZone: timezone, hour: '2-digit', hourCycle: 'h23' }).format(
+      new Date(iso)
+    )
+  );
+  return hour < 18 ? 'Buongiorno' : 'Buonasera';
 }
 
 // Elenco di date per una frase inline (es. l'avviso duplicati sulla

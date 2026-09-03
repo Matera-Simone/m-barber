@@ -1,6 +1,6 @@
 'use client';
 
-import { Trash2 } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { markAppointmentCancelledAction } from '@/app/actions';
 
@@ -62,7 +62,7 @@ export default function AdminMarkCancelledButton({
           onClick={handleConfirm}
           disabled={status === 'busy'}
           aria-label="Confermo, correggi la prenotazione"
-          className="flex-shrink-0 rounded-full bg-brick px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brick-hover disabled:opacity-50"
+          className="flex-shrink-0 rounded-full bg-brick px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-brick-hover active:bg-brick-hover disabled:opacity-50"
         >
           {status === 'busy' ? '...' : 'Sì'}
         </button>
@@ -71,7 +71,7 @@ export default function AdminMarkCancelledButton({
           onClick={() => setStatus('idle')}
           disabled={status === 'busy'}
           aria-label="Annulla"
-          className="flex-shrink-0 rounded-full border border-hairline px-3 py-2 text-xs text-ink/60 transition-colors hover:bg-hairline/40 disabled:opacity-50"
+          className="flex-shrink-0 rounded-full border border-hairline px-4 py-2.5 text-xs text-ink/60 transition-colors hover:bg-hairline/40 active:bg-hairline/40 disabled:opacity-50"
         >
           No
         </button>
@@ -85,9 +85,9 @@ export default function AdminMarkCancelledButton({
         type="button"
         onClick={() => setStatus('confirming')}
         aria-label="Segna come cancellata"
-        className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-ink/40 transition-colors hover:bg-brick/10 hover:text-brick"
+        className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-ink/30 transition-colors hover:bg-hairline/40 hover:text-ink/70 active:bg-hairline/40"
       >
-        <Trash2 className="h-[18px] w-[18px]" />
+        <MoreHorizontal className="h-5 w-5" />
       </button>
       {error && <p className="mt-1 max-w-[10rem] text-right text-xs text-brick">{error}</p>}
     </div>

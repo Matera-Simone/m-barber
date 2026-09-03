@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import AdminMarkCancelledButton from '@/app/components/AdminMarkCancelledButton';
 import { formatTimeOnly } from '@/lib/dateFormat';
 import {
@@ -9,7 +9,17 @@ import {
   todayRangeIso,
   type RecentAppointmentItem,
 } from '@/lib/recentAppointments';
+import { findServiceByName } from '@/lib/recentServices';
+import type { ServiceRecord } from '@/lib/services';
 import { getSupabaseBrowserClient } from '@/lib/supabaseBrowser';
+import {
+  appointmentDurationMinutes,
+  computeTodayKpis,
+  findNextAppointment,
+  formatMinutesUntil,
+  formatWorkDuration,
+  nowLineIndex,
+} from '@/lib/todayDashboard';
 
 // Finestra per la barra pulsante e per il contatore "nuove": ricalcolata
 // ad ogni aggiornamento dai dati stessi, nessuno stato "visto" separato
@@ -21,6 +31,9 @@ const RECENT_WINDOW_MS = 12 * 60 * 60_000;
 // venga applicato.
 const ENTER_ANIMATION_MS = 1_800;
 const EXIT_ANIMATION_MS = 1_800;
+// Non serve un secondo di precisione per un countdown/una riga "adesso":
+// un minuto e' piu' che sufficiente e costa quasi nulla in re-render.
+const CLOCK_TICK_MS = 60_000;
 
 function mostRecentTouch(item: RecentAppointmentItem): number {
   return Math.max(new Date(item.createdAt).getTime(), new Date(item.updatedAt).getTime());
@@ -29,11 +42,6 @@ function mostRecentTouch(item: RecentAppointmentItem): number {
 function isRecent(item: RecentAppointmentItem): boolean {
   return Date.now() - mostRecentTouch(item) < RECENT_WINDOW_MS;
 }
-
-function durationMinutes(item: RecentAppointmentItem): number {
-  return Math.round((new Date(item.endTime).getTime() - new Date(item.startTime).getTime()) / 60_000);
-}
-
 
 async function fetchRecent(
   supabase: ReturnType<typeof getSupabaseBrowserClient>,
@@ -56,41 +64,65 @@ async function fetchRecent(
   return (data ?? []).map(mapRecentAppointmentRow);
 }
 
+function servicePriceLabel(item: RecentAppointmentItem, services: ServiceRecord[]): string {
+  const service = findServiceByName(services, item.serviceName);
+  return service?.priceEuros != null ? ` · €${service.priceEuros}` : '';
+}
+
+function NowLine({ nowMs, timezone }: { nowMs: number; timezone: string }) {
+  return (
+    <li aria-hidden="true" className="flex items-center gap-3 py-1.5">
+      <span className="w-[46px] flex-shrink-0 font-mono text-xs text-rust">
+        {formatTimeOnly(new Date(nowMs).toISOString(), timezone)}
+      </span>
+      <span className="h-px flex-1 bg-rust/40" />
+      <span className="flex flex-shrink-0 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-rust">
+        <span className="h-1.5 w-1.5 rounded-full bg-rust" />
+        Adesso
+      </span>
+    </li>
+  );
+}
+
 /**
- * Riquadro "vivo" della sezione Agenda: non e' un'agenda completa su piu'
- * giorni (quella resta solo su Google Calendar, vedi CLAUDE.md), solo gli
- * appuntamenti di OGGI (nel fuso del salone, vedi lib/recentAppointments.ts
- * todayRangeIso) — bug reale segnalato dal vivo, la versione precedente
- * mostrava le ultime N righe toccate a prescindere dalla data, quindi una
- * cancellazione di giorni prima poteva restare visibile per giorni.
+ * Cuore della dashboard admin (redesign): non piu' solo il riquadro
+ * "Appuntamenti di oggi", ora possiede l'intera esperienza della giornata
+ * — prossimo appuntamento, KPI, timeline con indicatore "adesso — tutte
+ * derivate dallo stesso `items` cosi' un evento Realtime le aggiorna
+ * assieme, mai fonti di verita' separate che potrebbero disallinearsi.
+ * Solo gli appuntamenti di OGGI (nel fuso del salone, vedi
+ * lib/recentAppointments.ts todayRangeIso): l'agenda completa su piu'
+ * giorni resta solo su Google Calendar (vedi CLAUDE.md).
+ *
+ * `initialNowMs` arriva dal render server-side (Home e' force-dynamic:
+ * new Date() li' e' il momento reale della request): il primo paint
+ * client e quello server mostrano esattamente lo stesso "adesso", zero
+ * rischio di hydration mismatch. Dopo il mount, un timer client-only
+ * (CLOCK_TICK_MS) aggiorna l'orologio ogni minuto — mai una chiamata a
+ * Date.now()/new Date() direttamente nel render.
+ *
  * Deliberatamente NON un timer che chiede periodicamente "c'e' niente di
- * nuovo?" (prima versione, bug riprodotto piu' volte in sviluppo: il fetch
- * riusciva sempre, ma l'aggiornamento non si vedeva mai senza un refresh
- * manuale, causa non isolata con certezza): qui e' Supabase Realtime che
- * avvisa via websocket quando la tabella appointments cambia, e solo a
- * quel punto si ricarica la lista di oggi — push, non polling.
- * initialItems arriva dal render server-side (stessa query, service role):
- * il primo render e' identico a quello che il refetch avrebbe restituito
- * comunque, zero sfarfallio iniziale.
- * Le righe cancellate restano visibili (nessun filtro per status, vedi
- * lib/appointments.ts): questo riquadro e' "cosa succede oggi", non
- * un'agenda di sole prenotazioni valide — una cancellazione fatta dal
- * cliente via /account deve restare visibile qui anche se il
- * professionista non era davanti alla dashboard nel momento esatto (la
- * notifica push e' il canale immediato, questo e' il fallback
- * persistente). Il cestino su una riga confermata NON cancella nulla su
- * Calendar: serve solo per correggere Supabase quando il professionista
- * ha gia' cancellato l'evento direttamente su Calendar (vedi
- * AdminMarkCancelledButton).
+ * nuovo?" per i dati (stesso bug gia' risolto altrove in questo
+ * progetto): e' Supabase Realtime che avvisa via websocket quando la
+ * tabella appointments cambia, e solo a quel punto si ricarica la lista
+ * di oggi — push, non polling. Le righe cancellate restano visibili
+ * (nessun filtro per status): questo e' "cosa succede oggi", non
+ * un'agenda di sole prenotazioni valide.
  */
 export default function RecentAppointments({
   initialItems,
   timezone,
   businessId,
+  services,
+  calendarUrl,
+  initialNowMs,
 }: {
   initialItems: RecentAppointmentItem[];
   timezone: string;
   businessId: string;
+  services: ServiceRecord[];
+  calendarUrl: string;
+  initialNowMs: number;
 }) {
   const [items, setItems] = useState(initialItems);
   const [enteringIds, setEnteringIds] = useState<Set<string>>(new Set());
@@ -98,6 +130,12 @@ export default function RecentAppointments({
   // Ref, non stato: serve solo a confrontare gli aggiornamenti tra loro,
   // non deve ridisegnare nulla da sola.
   const seenIds = useRef(new Set(initialItems.map((item) => item.id)));
+  const [nowMs, setNowMs] = useState(initialNowMs);
+
+  useEffect(() => {
+    const interval = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,31 +223,99 @@ export default function RecentAppointments({
     };
   }, [businessId, timezone]);
 
+  if (items.length === 0) {
+    return (
+      <div className="py-12 text-center">
+        <p className="font-heading text-lg text-ink">Nessun appuntamento oggi</p>
+        <p className="mt-1 text-sm text-ink/50">Goditi la giornata libera.</p>
+        <a
+          href={calendarUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-5 inline-block rounded-lg bg-rust px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rust-hover active:bg-rust-hover"
+        >
+          + Nuovo appuntamento
+        </a>
+      </div>
+    );
+  }
+
   const recentCount = items.filter(isRecent).length;
+  const kpis = computeTodayKpis(items, services);
+  const nextAppointment = findNextAppointment(items, nowMs);
+  const nowIdx = nowLineIndex(items, nowMs);
 
   return (
-    <div>
-      <div className="flex items-center gap-2">
-        <h2 id="agenda-heading" className="font-heading text-xl text-ink">
-          Appuntamenti di oggi
-        </h2>
-        {recentCount > 0 && (
-          <span className="rounded-full bg-rust/10 px-2 py-0.5 text-xs font-semibold text-rust">
-            {recentCount} nuov{recentCount === 1 ? 'a' : 'e'}
-          </span>
+    <div className="space-y-8">
+      <section aria-labelledby="next-appointment-heading">
+        <p
+          id="next-appointment-heading"
+          className="text-xs font-semibold uppercase tracking-widest text-ink/50"
+        >
+          Prossimo appuntamento
+        </p>
+        {nextAppointment ? (
+          <div className="mt-3">
+            <p className="font-mono text-3xl text-ink">{formatTimeOnly(nextAppointment.startTime, timezone)}</p>
+            <p className="mt-1.5 text-lg font-medium text-ink">
+              {nextAppointment.clientName ?? nextAppointment.phoneNumber}
+            </p>
+            <p className="mt-0.5 text-sm text-ink/50">
+              {nextAppointment.serviceName} · {appointmentDurationMinutes(nextAppointment)} min
+              {servicePriceLabel(nextAppointment, services)}
+            </p>
+            <p className="mt-2.5 text-sm font-medium text-rust">
+              {formatMinutesUntil(nextAppointment.startTime, nowMs)}
+            </p>
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-ink/50">Non hai altri appuntamenti oggi.</p>
         )}
-      </div>
+      </section>
 
-      {items.length === 0 ? (
-        <p className="mt-4 text-sm text-ink/50">Nessun appuntamento oggi.</p>
-      ) : (
+      {/*
+        Su mobile 3 numeri fianco a fianco diventano illeggibili in poco
+        spazio: griglia a 2 colonne (il terzo KPI occupa la riga intera)
+        fino a sm:, poi torna una riga sola come su desktop — stessi dati,
+        solo la disposizione cambia.
+      */}
+      <section
+        aria-label="Riepilogo della giornata"
+        className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-hairline py-5 sm:flex sm:flex-wrap sm:gap-x-10"
+      >
+        <div>
+          <p className="font-mono text-2xl text-ink">{kpis.appointmentsCount}</p>
+          <p className="text-xs uppercase tracking-wide text-ink/50">Appuntamenti</p>
+        </div>
+        <div>
+          <p className="font-mono text-2xl text-ink">€{kpis.revenueEuros}</p>
+          <p className="text-xs uppercase tracking-wide text-ink/50">Incasso previsto</p>
+        </div>
+        <div className="col-span-2 sm:col-span-1">
+          <p className="font-mono text-2xl text-ink">{formatWorkDuration(kpis.workMinutes)}</p>
+          <p className="text-xs uppercase tracking-wide text-ink/50">Tempo di lavoro</p>
+        </div>
+      </section>
+
+      <section>
+        <div className="flex items-center gap-2">
+          <h2 id="agenda-heading" className="font-heading text-xl text-ink">
+            Agenda di oggi
+          </h2>
+          {recentCount > 0 && (
+            <span className="rounded-full bg-rust/10 px-2 py-0.5 text-xs font-semibold text-rust">
+              {recentCount} nuov{recentCount === 1 ? 'a' : 'e'}
+            </span>
+          )}
+        </div>
+
         <ul className="mt-4 divide-y divide-hairline">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const isCancelled = item.status === 'cancelled';
-            return (
+            const row = (
               <li
                 key={item.id}
-                className={`flex gap-3 py-3 text-sm ${
+                className={`flex gap-3 py-4 text-sm ${
                   exitingIds.has(item.id)
                     ? 'animate-row-exit'
                     : enteringIds.has(item.id)
@@ -228,14 +334,15 @@ export default function RecentAppointments({
                 />
                 <span className="min-w-0 flex-1 self-center">
                   <span
-                    className={`block truncate font-medium ${isCancelled ? 'text-ink/40 line-through' : 'text-ink'}`}
+                    className={`block truncate text-base font-medium ${isCancelled ? 'text-ink/40 line-through' : 'text-ink'}`}
                   >
                     {item.clientName ?? item.phoneNumber}
                   </span>
                   <span
-                    className={`block truncate ${isCancelled ? 'text-ink/30 line-through' : 'text-ink/50'}`}
+                    className={`mt-0.5 block truncate ${isCancelled ? 'text-ink/30 line-through' : 'text-ink/50'}`}
                   >
-                    {item.serviceName} · {durationMinutes(item)} min
+                    {item.serviceName} · {appointmentDurationMinutes(item)} min
+                    {!isCancelled && servicePriceLabel(item, services)}
                   </span>
                 </span>
                 <span className="flex flex-shrink-0 items-center self-center">
@@ -255,9 +362,19 @@ export default function RecentAppointments({
                 </span>
               </li>
             );
+
+            return idx === nowIdx ? (
+              <Fragment key={item.id}>
+                <NowLine nowMs={nowMs} timezone={timezone} />
+                {row}
+              </Fragment>
+            ) : (
+              row
+            );
           })}
+          {nowIdx === items.length && <NowLine key="now-end" nowMs={nowMs} timezone={timezone} />}
         </ul>
-      )}
+      </section>
     </div>
   );
 }

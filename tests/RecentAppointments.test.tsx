@@ -4,9 +4,15 @@
 import '@testing-library/jest-dom';
 import { act, render, screen } from '@testing-library/react';
 import type { RecentAppointmentItem } from '@/lib/recentAppointments';
+import type { ServiceRecord } from '@/lib/services';
 
 const TIMEZONE = 'Europe/Rome';
 const BUSINESS_ID = 'biz-1';
+const CALENDAR_URL = 'https://calendar.google.com/calendar/u/0/r';
+// 09:00 ora di Roma (+02:00 in agosto/settembre): ancora nel mezzo di una
+// giornata tipo, cosi' i test possono avere sia appuntamenti passati che
+// futuri rispetto a "adesso".
+const NOW_MS = new Date('2026-09-03T07:00:00Z').getTime();
 
 // RecentAppointments monta AdminMarkCancelledButton, che importa
 // @/app/actions (Server Action) — quel modulo transita per lib/supabase
@@ -25,14 +31,23 @@ function item(overrides: Partial<RecentAppointmentItem>): RecentAppointmentItem 
     serviceName: 'Taglio',
     phoneNumber: '391234567890',
     clientName: 'Maria Rossi',
-    startTime: '2026-08-01T10:00:00+02:00',
-    endTime: '2026-08-01T10:30:00+02:00',
+    // Prima di NOW_MS (07:00 UTC) di proposito: cosi' i test che non
+    // riguardano "Prossimo appuntamento" non vedono comparire la stessa
+    // riga duplicata anche nella card hero.
+    startTime: '2026-09-03T06:00:00Z',
+    endTime: '2026-09-03T06:30:00Z',
     createdAt: now,
     updatedAt: now,
     status: 'confirmed',
     ...overrides,
   };
 }
+
+function service(overrides: Partial<ServiceRecord> = {}): ServiceRecord {
+  return { id: 'svc-taglio', name: 'Taglio', durationMinutes: 30, priceEuros: 13, ...overrides };
+}
+
+const SERVICES: ServiceRecord[] = [service()];
 
 // realtime-js espone .channel().on(evento, config, callback).subscribe():
 // il mock cattura il callback passato a .on() cosi' il test puo' invocarlo
@@ -93,21 +108,25 @@ function supabaseRow(overrides: Partial<RecentAppointmentItem> = {}) {
   };
 }
 
+function renderAgenda(props: { initialItems: RecentAppointmentItem[]; businessId?: string; services?: ServiceRecord[] }) {
+  return render(
+    <RecentAppointments
+      initialItems={props.initialItems}
+      timezone={TIMEZONE}
+      businessId={props.businessId ?? BUSINESS_ID}
+      services={props.services ?? SERVICES}
+      calendarUrl={CALENDAR_URL}
+      initialNowMs={NOW_MS}
+    />
+  );
+}
+
 // subscribe() e' async (aspetta getSession() prima di chiamare .channel()),
 // quindi .on()/.channel() non sono ancora stati chiamati subito dopo
 // render(): i test che dipendono dal canale gia' pronto devono aspettare
 // che i microtask in sospeso si risolvano.
-async function renderAndFlush(props: {
-  initialItems: RecentAppointmentItem[];
-  businessId: string;
-}) {
-  const result = render(
-    <RecentAppointments
-      initialItems={props.initialItems}
-      timezone={TIMEZONE}
-      businessId={props.businessId}
-    />
-  );
+async function renderAndFlush(props: { initialItems: RecentAppointmentItem[]; businessId: string }) {
+  const result = renderAgenda(props);
   await act(async () => {
     await Promise.resolve();
     await Promise.resolve();
@@ -123,13 +142,7 @@ describe('RecentAppointments', () => {
   });
 
   it('mostra le righe iniziali passate dal server, senza aspettare nessun evento', () => {
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1' })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+    renderAgenda({ initialItems: [item({ id: 'appt-1' })] });
 
     expect(screen.getByText('Maria Rossi')).toBeInTheDocument();
   });
@@ -224,113 +237,158 @@ describe('RecentAppointments', () => {
   });
 
   it('mostra il contatore "nuove" per righe create nelle ultime 12 ore', () => {
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1' })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+    renderAgenda({ initialItems: [item({ id: 'appt-1' })] });
 
     expect(screen.getByText('1 nuova')).toBeInTheDocument();
   });
 
   it('non mostra il contatore "nuove" quando nessuna riga e nelle ultime 12 ore', () => {
     const old = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1', createdAt: old, updatedAt: old })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+    renderAgenda({ initialItems: [item({ id: 'appt-1', createdAt: old, updatedAt: old })] });
 
     expect(screen.queryByText(/nuov/)).not.toBeInTheDocument();
   });
 
-  it('mostra una riga cancellata con trattamento visivo distinto e senza il cestino admin', () => {
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1', status: 'cancelled' })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+  it('mostra una riga cancellata con trattamento visivo distinto e senza il menu admin', () => {
+    renderAgenda({ initialItems: [item({ id: 'appt-1', status: 'cancelled' })] });
 
     expect(screen.getByText('Cancellato')).toBeInTheDocument();
     expect(screen.getByText('Maria Rossi')).toHaveClass('line-through');
     expect(screen.queryByLabelText('Segna come cancellata')).not.toBeInTheDocument();
   });
 
-  it('mostra il cestino admin solo sulle righe ancora confermate', () => {
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1', status: 'confirmed' })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+  it('mostra il menu admin ("...") solo sulle righe ancora confermate', () => {
+    renderAgenda({ initialItems: [item({ id: 'appt-1', status: 'confirmed' })] });
 
     expect(screen.getByLabelText('Segna come cancellata')).toBeInTheDocument();
     expect(screen.queryByText('Cancellato')).not.toBeInTheDocument();
   });
 
-  it('riga a timeline: mostra l-orario di inizio e la durata calcolata da inizio/fine', () => {
-    render(
-      <RecentAppointments
-        initialItems={[
-          item({
-            id: 'appt-1',
-            startTime: '2026-08-01T10:00:00+02:00',
-            endTime: '2026-08-01T10:45:00+02:00',
-          }),
-        ]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+  it('riga a timeline: mostra orario, durata e prezzo dal catalogo', () => {
+    renderAgenda({
+      initialItems: [item({ id: 'appt-1', startTime: '2026-09-03T04:00:00Z', endTime: '2026-09-03T04:45:00Z' })],
+    });
 
-    expect(screen.getByText('10:00')).toBeInTheDocument();
-    expect(screen.getByText('Taglio · 45 min')).toBeInTheDocument();
+    expect(screen.getByText('06:00')).toBeInTheDocument();
+    expect(screen.getByText('Taglio · 45 min · €13')).toBeInTheDocument();
+  });
+
+  it('bug reale prevenuto: un servizio rinominato/rimosso dal catalogo non mostra un prezzo inventato', () => {
+    renderAgenda({ initialItems: [item({ id: 'appt-1', serviceName: 'Servizio sparito' })] });
+
+    expect(screen.getByText('Servizio sparito · 30 min')).toBeInTheDocument();
+  });
+
+  it('una riga cancellata non mostra il prezzo (irrilevante, gia barrata)', () => {
+    renderAgenda({ initialItems: [item({ id: 'appt-1', status: 'cancelled' })] });
+
+    expect(screen.getByText('Taglio · 30 min')).toBeInTheDocument();
   });
 
   it('la barra di un appuntamento prenotato e verde', () => {
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1', status: 'confirmed' })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+    renderAgenda({ initialItems: [item({ id: 'appt-1', status: 'confirmed' })] });
 
     const bar = document.querySelector('[aria-hidden="true"].w-\\[3px\\]');
     expect(bar).toHaveClass('bg-moss');
   });
 
   it('la barra di un appuntamento cancellato e rossa attenuata, non verde', () => {
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1', status: 'cancelled' })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+    renderAgenda({ initialItems: [item({ id: 'appt-1', status: 'cancelled' })] });
 
     const bar = document.querySelector('[aria-hidden="true"].w-\\[3px\\]');
     expect(bar).toHaveClass('bg-brick/60');
   });
 
   it('separatore sottile tra le righe (divide-y sul contenitore), non un bordo per singola riga', () => {
-    render(
-      <RecentAppointments
-        initialItems={[item({ id: 'appt-1' }), item({ id: 'appt-2', clientName: 'Luca Bianchi' })]}
-        timezone={TIMEZONE}
-        businessId={BUSINESS_ID}
-      />
-    );
+    renderAgenda({
+      initialItems: [item({ id: 'appt-1' }), item({ id: 'appt-2', clientName: 'Luca Bianchi' })],
+    });
 
     const list = screen.getByText('Maria Rossi').closest('ul');
     expect(list).toHaveClass('divide-y');
     expect(screen.getByText('Maria Rossi').closest('li')).not.toHaveClass('border');
+  });
+
+  describe('Prossimo appuntamento', () => {
+    it('mostra il primo appuntamento confermato ancora nel futuro, con il countdown', () => {
+      renderAgenda({
+        initialItems: [
+          item({ id: 'passato', startTime: '2026-09-03T08:00:00Z', clientName: 'Gia passato' }),
+          item({ id: 'prossimo', startTime: '2026-09-03T07:23:00Z', clientName: 'Giuseppe Vinci' }),
+        ],
+      });
+
+      const heading = screen.getByText('Prossimo appuntamento').closest('section');
+      expect(heading).not.toBeNull();
+      expect(heading!.textContent).toContain('Giuseppe Vinci');
+      expect(heading!.textContent).toContain('Tra 23 minuti');
+    });
+
+    it('nessun appuntamento futuro oggi: messaggio esplicito, non una sezione vuota', () => {
+      renderAgenda({
+        initialItems: [item({ id: 'passato', startTime: '2026-09-03T06:00:00Z' })],
+      });
+
+      expect(screen.getByText('Non hai altri appuntamenti oggi.')).toBeInTheDocument();
+    });
+
+    it('un appuntamento cancellato nel futuro non conta come "prossimo"', () => {
+      renderAgenda({
+        initialItems: [item({ id: 'cancellato', status: 'cancelled', startTime: '2026-09-03T08:00:00Z' })],
+      });
+
+      expect(screen.getByText('Non hai altri appuntamenti oggi.')).toBeInTheDocument();
+    });
+  });
+
+  describe('KPI della giornata', () => {
+    it('conta solo i confermati, somma prezzo e durata dal catalogo', () => {
+      renderAgenda({
+        initialItems: [
+          item({ id: 'a', startTime: '2026-09-03T08:00:00Z', endTime: '2026-09-03T08:30:00Z' }),
+          item({ id: 'b', startTime: '2026-09-03T09:00:00Z', endTime: '2026-09-03T09:30:00Z' }),
+          item({ id: 'c', status: 'cancelled' }),
+        ],
+      });
+
+      const kpiSection = screen.getByLabelText('Riepilogo della giornata');
+      expect(kpiSection.textContent).toContain('2');
+      expect(kpiSection.textContent).toContain('Appuntamenti');
+      expect(kpiSection.textContent).toContain('€26');
+      expect(kpiSection.textContent).toContain('Incasso previsto');
+      expect(kpiSection.textContent).toContain('1h');
+      expect(kpiSection.textContent).toContain('Tempo di lavoro');
+    });
+  });
+
+  describe('Indicatore "adesso"', () => {
+    it('inserisce la riga ADESSO nella posizione corretta tra gli appuntamenti', () => {
+      renderAgenda({
+        initialItems: [
+          item({ id: 'passato', startTime: '2026-09-03T06:00:00Z', clientName: 'Passato' }),
+          item({ id: 'futuro', startTime: '2026-09-03T08:00:00Z', clientName: 'Futuro' }),
+        ],
+      });
+
+      const rows = Array.from(document.querySelectorAll('ul li'));
+      const labels = rows.map((row) => row.textContent ?? '');
+      const nowIdx = labels.findIndex((text) => text.includes('Adesso'));
+      const pastIdx = labels.findIndex((text) => text.includes('Passato'));
+      const futureIdx = labels.findIndex((text) => text.includes('Futuro'));
+
+      expect(nowIdx).toBeGreaterThan(pastIdx);
+      expect(nowIdx).toBeLessThan(futureIdx);
+    });
+  });
+
+  describe('Empty state', () => {
+    it('nessun appuntamento oggi: messaggio elegante e CTA verso Google Calendar', () => {
+      renderAgenda({ initialItems: [] });
+
+      expect(screen.getByText('Nessun appuntamento oggi')).toBeInTheDocument();
+      expect(screen.getByText('Goditi la giornata libera.')).toBeInTheDocument();
+      const cta = screen.getByRole('link', { name: /Nuovo appuntamento/ });
+      expect(cta).toHaveAttribute('href', CALENDAR_URL);
+    });
   });
 });

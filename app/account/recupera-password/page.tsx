@@ -15,11 +15,11 @@ import { requestPasswordResetAction, resetClientPasswordAction } from '../action
 
 // Stesse classi delle altre pagine di autenticazione (login, registrati).
 const inputClassName =
-  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-acid focus:outline-none focus:ring-2 focus:ring-acid/20';
 const labelClassName = 'block text-sm font-medium text-ink/80';
 const errorClassName = 'mt-1 text-sm text-brick';
 const buttonClassName =
-  'w-full rounded-lg bg-rust px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2 disabled:opacity-50';
+  'w-full rounded-lg bg-acid px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-acid-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-acid focus-visible:ring-offset-2 disabled:opacity-50';
 
 // Due passi sulla stessa pagina (non due route separate): l'email
 // raccolta al passo 1 serve anche al passo 2, portarla avanti come stato
@@ -122,7 +122,7 @@ export default function RecuperaPasswordPage() {
             setServerError(null);
             setStep('email');
           }}
-          className="mt-6 text-center text-sm text-rust hover:text-rust-hover"
+          className="mt-6 text-center text-sm text-acid hover:text-acid-hover"
         >
           Non hai ricevuto il codice? Riprova
         </button>
@@ -165,7 +165,7 @@ export default function RecuperaPasswordPage() {
       </form>
 
       <p className="mt-6 text-center text-sm text-ink/60">
-        <Link href="/account/login" className="font-medium text-rust hover:text-rust-hover">
+        <Link href="/account/login" className="font-medium text-acid hover:text-acid-hover">
           Torna al login
         </Link>
       </p>

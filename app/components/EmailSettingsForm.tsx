@@ -7,7 +7,7 @@ import { updateClientEmailAction } from '@/app/account/actions';
 import { clientEmailUpdateFormSchema, type ClientEmailUpdateFormValues } from '@/lib/schemas';
 
 const inputClassName =
-  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-acid focus:outline-none focus:ring-2 focus:ring-acid/20';
 const errorClassName = 'mt-1 text-sm text-brick';
 
 /**
@@ -58,7 +58,7 @@ export default function EmailSettingsForm({ initialEmail }: { initialEmail: stri
         <button
           type="submit"
           disabled={isSubmitting}
-          className="mt-1 whitespace-nowrap rounded-lg bg-rust px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2 disabled:opacity-50"
+          className="mt-1 whitespace-nowrap rounded-lg bg-acid px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-acid-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-acid focus-visible:ring-offset-2 disabled:opacity-50"
         >
           {isSubmitting ? 'Salvo...' : savedEmail ? 'Aggiorna' : 'Salva'}
         </button>

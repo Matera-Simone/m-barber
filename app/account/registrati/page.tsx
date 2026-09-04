@@ -11,7 +11,7 @@ import { registerClientAction } from '../actions';
 // Stesse classi del login admin (app/login/page.tsx): text-base sotto sm
 // per lo stesso motivo (iOS Safari zooma sotto i 16px).
 const inputClassName =
-  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20';
+  'mt-1 block w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-base sm:text-sm text-ink placeholder:text-ink/40 focus:border-acid focus:outline-none focus:ring-2 focus:ring-acid/20';
 const labelClassName = 'block text-sm font-medium text-ink/80';
 const errorClassName = 'mt-1 text-sm text-brick';
 
@@ -117,7 +117,7 @@ export default function RegistratiPage() {
         <button
           type="submit"
           disabled={isBusy}
-          className="w-full rounded-lg bg-rust px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rust-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-rust focus-visible:ring-offset-2 disabled:opacity-50"
+          className="w-full rounded-lg bg-acid px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-acid-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-acid focus-visible:ring-offset-2 disabled:opacity-50"
         >
           {isBusy ? 'Creazione...' : 'Crea account'}
         </button>
@@ -126,7 +126,7 @@ export default function RegistratiPage() {
 
       <p className="mt-6 text-center text-sm text-ink/60">
         Hai già un account?{' '}
-        <Link href="/account/login" className="font-medium text-rust hover:text-rust-hover">
+        <Link href="/account/login" className="font-medium text-acid hover:text-acid-hover">
           Accedi
         </Link>
       </p>

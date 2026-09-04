@@ -28,7 +28,7 @@ export default function AccountBottomNav() {
             href={href}
             aria-current={isActive ? 'page' : undefined}
             className={`flex flex-1 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors active:scale-95 ${
-              isActive ? 'text-rust' : 'text-ink/50 hover:text-ink/80'
+              isActive ? 'text-acid' : 'text-ink/50 hover:text-ink/80'
             }`}
           >
             <Icon className="h-5 w-5" />

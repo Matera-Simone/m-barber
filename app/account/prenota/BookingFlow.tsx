@@ -78,7 +78,7 @@ function groupSlotsByPeriod(
 }
 
 const primaryButtonClassName =
-  'w-full rounded-xl bg-rust px-4 py-3.5 text-base font-semibold text-white transition-transform active:scale-[0.98] hover:bg-rust-hover disabled:cursor-not-allowed disabled:bg-hairline disabled:text-ink/40 disabled:active:scale-100';
+  'w-full rounded-xl bg-acid px-4 py-3.5 text-base font-semibold text-black transition-transform active:scale-[0.98] hover:bg-acid-hover disabled:cursor-not-allowed disabled:bg-hairline disabled:text-ink/40 disabled:active:scale-100';
 
 function StepIndicator({ current }: { current: Step }) {
   if (current === 'success') return null;
@@ -90,11 +90,11 @@ function StepIndicator({ current }: { current: Step }) {
         <li key={s.key} className="flex flex-shrink-0 items-center gap-2">
           <span
             aria-current={i === currentIndex ? 'step' : undefined}
-            className={`flex items-center gap-1.5 ${i === currentIndex ? 'font-semibold text-rust' : 'text-ink/40'}`}
+            className={`flex items-center gap-1.5 ${i === currentIndex ? 'font-semibold text-acid' : 'text-ink/40'}`}
           >
             <span
               className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[11px] ${
-                i === currentIndex ? 'bg-rust text-white' : 'bg-hairline/60 text-ink/50'
+                i === currentIndex ? 'bg-acid text-black' : 'bg-hairline/60 text-ink/50'
               }`}
             >
               {i + 1}
@@ -247,7 +247,7 @@ export default function BookingFlow({
         <p className="mt-1 text-sm text-ink/60">{successInfo.dateTime}</p>
         <Link
           href="/account"
-          className="mt-8 w-full rounded-xl bg-rust px-4 py-3.5 text-sm font-semibold text-white transition-transform active:scale-[0.98] hover:bg-rust-hover"
+          className="mt-8 w-full rounded-xl bg-acid px-4 py-3.5 text-sm font-semibold text-black transition-transform active:scale-[0.98] hover:bg-acid-hover"
         >
           Torna alla Home
         </Link>
@@ -308,11 +308,11 @@ export default function BookingFlow({
                     aria-pressed={selected}
                     onClick={() => setSelectedServiceId(service.id)}
                     className={`relative flex flex-col overflow-hidden rounded-2xl border bg-surface text-left text-ink transition-all active:scale-[0.98] ${
-                      selected ? 'border-rust bg-rust/10 ring-2 ring-rust/30' : 'border-hairline hover:border-rust/40'
+                      selected ? 'border-acid bg-acid/10 ring-2 ring-acid/30' : 'border-hairline hover:border-acid/40'
                     }`}
                   >
                     {selected && (
-                      <span className="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-rust text-white">
+                      <span className="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-acid text-black">
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
                     )}
@@ -346,7 +346,7 @@ export default function BookingFlow({
               type="button"
               disabled={isAtEarliestMonth}
               onClick={() => setViewedMonthKey((m) => addMonths(m, -1))}
-              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-hairline text-ink transition-colors hover:border-rust/40 disabled:opacity-30"
+              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-hairline text-ink transition-colors hover:border-acid/40 disabled:opacity-30"
               aria-label="Mese precedente"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -357,7 +357,7 @@ export default function BookingFlow({
             <button
               type="button"
               onClick={() => setViewedMonthKey((m) => addMonths(m, 1))}
-              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-hairline text-ink transition-colors hover:border-rust/40"
+              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-hairline text-ink transition-colors hover:border-acid/40"
               aria-label="Mese successivo"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -414,9 +414,9 @@ export default function BookingFlow({
                   onClick={() => setDayKey(cellKey)}
                   className={`relative mx-auto flex h-11 w-11 items-center justify-center rounded-full font-mono text-sm transition-transform active:scale-90 ${
                     isSelected && isKnownEmpty
-                      ? 'border-2 border-rust/50 font-semibold text-rust/70'
+                      ? 'border-2 border-acid/50 font-semibold text-acid/70'
                       : isSelected
-                        ? 'bg-rust font-semibold text-white'
+                        ? 'bg-acid font-semibold text-black'
                         : isDisabled
                           ? 'cursor-not-allowed text-ink/25'
                           : 'text-ink hover:bg-hairline/40'
@@ -425,7 +425,7 @@ export default function BookingFlow({
                   {Number(cellKey.slice(-2))}
                   {isToday && !isSelected && (
                     <span
-                      className="absolute bottom-1.5 h-1 w-1 rounded-full bg-rust"
+                      className="absolute bottom-1.5 h-1 w-1 rounded-full bg-acid"
                       aria-hidden="true"
                     />
                   )}
@@ -464,7 +464,7 @@ export default function BookingFlow({
                           key={iso}
                           type="button"
                           onClick={() => selectSlot(iso)}
-                          className="rounded-xl border border-hairline bg-surface py-3 text-center font-mono text-ink transition-all active:scale-95 hover:border-rust hover:bg-rust/10"
+                          className="rounded-xl border border-hairline bg-surface py-3 text-center font-mono text-ink transition-all active:scale-95 hover:border-acid hover:bg-acid/10"
                         >
                           {formatTimeOnly(iso, timezone)}
                         </button>
@@ -480,7 +480,7 @@ export default function BookingFlow({
 
       {step === 'confirm' && selectedService && selectedSlot && (
         <section className="flex flex-1 flex-col">
-          <div className="rounded-2xl border border-rust/30 bg-surface p-5">
+          <div className="rounded-2xl border border-acid/30 bg-surface p-5">
             <div className="flex items-start gap-3">
               <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-xl">
                 <ServiceIllustration name={selectedService.name} />

@@ -100,13 +100,13 @@ export default async function AccountPage() {
               <p className="text-sm text-ink/60">Non hai ancora appuntamenti.</p>
               <Link
                 href="/account/prenota"
-                className="mt-4 inline-block text-sm font-medium text-rust transition-transform active:scale-95 hover:text-rust-hover"
+                className="mt-4 inline-block text-sm font-medium text-acid transition-transform active:scale-95 hover:text-acid-hover"
               >
                 Prenota il tuo prossimo taglio →
               </Link>
             </div>
           ) : (
-            <div className="mt-2 rounded-2xl border border-rust/30 bg-surface p-5 shadow-lg shadow-black/20">
+            <div className="mt-2 rounded-2xl border border-acid/30 bg-surface p-5 shadow-lg shadow-black/20">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-3">
                   <div className="relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-xl">
@@ -126,7 +126,7 @@ export default async function AccountPage() {
               </div>
 
               {relativeLabel && (
-                <span className="mt-4 inline-block rounded-full bg-rust px-2.5 py-0.5 text-xs font-medium text-white">
+                <span className="mt-4 inline-block rounded-full bg-acid px-2.5 py-0.5 text-xs font-medium text-black">
                   {relativeLabel}
                 </span>
               )}
@@ -170,7 +170,7 @@ export default async function AccountPage() {
                 <Link
                   key={service.id}
                   href={`/account/prenota?servizio=${service.id}`}
-                  className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface text-left text-ink transition-all active:scale-[0.98] hover:border-rust/40"
+                  className="flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface text-left text-ink transition-all active:scale-[0.98] hover:border-acid/40"
                 >
                   {/* Stesso pattern (aspect-square + sizes="400px") gia'
                       usato per le card servizio piu' grandi dell'app, in
@@ -210,7 +210,7 @@ export default async function AccountPage() {
                     ? `/account/prenota?servizio=${lastAppointmentService.id}`
                     : '/account/prenota'
                 }
-                className="flex-shrink-0 text-sm font-medium text-rust transition-transform active:scale-95 hover:text-rust-hover"
+                className="flex-shrink-0 text-sm font-medium text-acid transition-transform active:scale-95 hover:text-acid-hover"
               >
                 Prenota di nuovo →
               </Link>

@@ -1,4 +1,12 @@
-# AI Receptionist — contesto di progetto
+# M-Barber — contesto di progetto
+
+(Nome del repository/progetto aggiornato da "AI Receptionist" a
+"m-barber": il nome interno non e' mai stato quello che gli utenti
+vedono — la PWA installata si chiama gia' "M-Barber App", con il proprio
+`id`/`start_url` separati, invariati da questo rename. Il vecchio nome
+rifletteva l'ambizione originale di un motore riusabile su piu' saloni;
+oggi il progetto e' concretamente specifico per questo salone, il nuovo
+nome lo riflette.)
 
 Questo file esiste perché tu (Claude Code) possa capire cosa stiamo
 costruendo e perché, senza che l'utente debba rispiegarlo ogni volta.

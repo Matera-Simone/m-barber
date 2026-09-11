@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import AccountShell from '@/app/components/AccountShell';
 import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
+import WaitlistCancelButton from '@/app/components/WaitlistCancelButton';
 import { findActiveAppointments, findPastAppointments } from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
 import { getClientName } from '@/lib/clients';
@@ -17,6 +18,7 @@ import {
 } from '@/lib/dateFormat';
 import { findServiceByName, pickRecentServices } from '@/lib/recentServices';
 import { listServices } from '@/lib/services';
+import { findVisibleWaitlistEntries } from '@/lib/waitlist';
 
 // Quanti appuntamenti passati leggere per dedurre i servizi piu' usati di
 // recente: non serve tutto lo storico, solo gli ultimi.
@@ -45,11 +47,12 @@ export default async function AccountPage() {
   // usato per visualizzarle.
   const timezone = business?.timezone ?? 'Europe/Rome';
 
-  const [name, appointments, pastAppointments, services] = await Promise.all([
+  const [name, appointments, pastAppointments, services, waitlistEntries] = await Promise.all([
     getClientName(session.phone),
     findActiveAppointments(session.phone),
     findPastAppointments(session.phone, PAST_APPOINTMENTS_LOOKBACK),
     business ? listServices(business.id) : Promise.resolve([]),
+    findVisibleWaitlistEntries(session.phone),
   ]);
 
   // findActiveAppointments ordina gia' per start_time crescente: il primo
@@ -156,6 +159,46 @@ export default async function AccountPage() {
                     </span>
                   </span>
                   <AppointmentCancelButton appointmentId={appointment.id} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {waitlistEntries.length > 0 && (
+          <section className="mt-8 animate-fade-slide-in [animation-delay:120ms]">
+            <p className={sectionLabelClassName}>Lista d&apos;attesa</p>
+            <div className="mt-2 space-y-2">
+              {waitlistEntries.map((entry) => (
+                <div
+                  key={entry.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
+                    entry.status === 'notified' ? 'border-acid/40 bg-acid/10' : 'border-hairline bg-surface'
+                  }`}
+                >
+                  <span className="min-w-0">
+                    <p className="text-sm font-medium text-ink">{entry.serviceName}</p>
+                    <p className="font-mono text-xs text-ink/60">
+                      {formatLocalDateTime(entry.startTime, timezone)}
+                    </p>
+                    <p
+                      className={`mt-0.5 text-xs font-medium ${
+                        entry.status === 'notified' ? 'text-acid' : 'text-ink/50'
+                      }`}
+                    >
+                      {entry.status === 'notified' ? 'Si è liberato!' : 'In attesa che si liberi'}
+                    </p>
+                  </span>
+                  {entry.status === 'notified' ? (
+                    <Link
+                      href={`/account/prenota?servizio=${entry.serviceId}`}
+                      className="flex-shrink-0 rounded-full bg-acid px-3 py-2 text-xs font-semibold text-black transition-colors hover:bg-acid-hover"
+                    >
+                      Prenota ora
+                    </Link>
+                  ) : (
+                    <WaitlistCancelButton entryId={entry.id} />
+                  )}
                 </div>
               ))}
             </div>

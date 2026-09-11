@@ -534,6 +534,77 @@ l'email come "non spam"); risolvibile in modo strutturale solo con un
 dominio verificato e un invio SPF/DKIM/DMARC allineato — da rivalutare
 se il volume di invii cresce.
 
+Bug reale corretto: una nuova prenotazione (sia dal flusso a bottoni
+`/account/prenota` sia dalla chat AI) avvisava il professionista solo via
+`notifyOwner` (WhatsApp) — canale gia' disattivato in produzione
+(`NOTIFY_OWNER_ENABLED` non impostato, vedi sopra), quindi nessuna
+notifica arrivava mai per una prenotazione vera, mentre cancellazione ed
+eliminazione account nell'area cliente usavano gia' `notifyOwnerPush`
+(notifiche push reali, funzionanti). Estesa la stessa `notifyOwnerPush`
+anche alla creazione: sostituita del tutto in `app/account/prenota/actions.ts`
+(stesso schema gia' adottato da `app/account/actions.ts` per
+cancellazione/eliminazione), aggiunta accanto a `notifyOwner` in
+`lib/ai.ts` (lasciata intatta li', nel caso WhatsApp venga riattivato in
+futuro — vedi "Debiti noti" per la scelta di non rimuoverla).
+
+Seconda funzionalita' di questo ciclo: **lista d'attesa** per uno slot
+gia' occupato. Nella schermata "Giorno e ora" di `/account/prenota`
+(`BookingFlow.tsx`), il cliente ora vede l'intera griglia oraria del
+giorno — non solo gli slot liberi come prima — e puo' toccare "Avvisami"
+su un orario occupato per essere notificato se si libera. Nuova tabella
+`waitlist_entries` (`lib/waitlist.ts`): business/telefono/servizio/orario
+esatto richiesto, stato `active`/`notified`. `getDaySchedule` (nuova
+funzione in `lib/calendar.ts`, affiancata a `checkDayAvailability` senza
+toccarla: riusa la stessa generazione di griglia — candidati di slot
+estratti in `generateSlotCandidates`, condivisa tra le due — ma restituisce
+OGNI slot con il proprio esito invece dei soli liberi tagliati a un tetto).
+
+Il rilevamento di "si e' liberato" non puo' agganciarsi alle sole
+cancellazioni fatte dentro l'app: il professionista puo' cancellare
+direttamente su Google Calendar (lo stesso punto cieco gia' documentato
+sopra per "ATTENZIONE"), quindi l'unico modo affidabile e' un controllo
+periodico reale contro Calendar. Nuovo cron `app/api/cron/waitlist-check`,
+stesso meccanismo di `appointment-hour-reminder` (pg_cron + pg_net di
+Supabase ogni ~10 minuti, non Vercel Cron — il piano Hobby non permette
+crons piu' frequenti di uno al giorno): per ogni richiesta attiva, un vero
+controllo `checkAvailability` (un controllo per richiesta, non raggruppato
+per giorno — con i volumi di un salone l'ottimizzazione non sembrava
+valere la complessita' in piu', da rivedere se il numero di richieste
+attive dovesse crescere); se libero, `notifyClientPush` al cliente +
+richiesta segnata `notified`. Avviso una tantum, non un monitoraggio
+continuo: se un altro cliente prenota quello slot prima che questo
+confermi, lo scopre provando a prenotare — `confirmBookingAction` riverifica
+gia' la disponibilita' reale un istante prima di scrivere (stessa rete di
+sicurezza gia' esistente, nessuna logica di "coda equa" fra piu' clienti
+aggiunta apposta).
+
+Sezione "Lista d'attesa" nella Home cliente (`app/account/page.tsx`):
+elenco delle richieste visibili (attive e notificate, mai quelle scadute),
+con pulsante di annullamento (`WaitlistCancelButton.tsx`, nessun passo di
+conferma intermedio a differenza della cancellazione di un appuntamento
+vero — qui non si sta disdicendo nulla di gia' confermato) o un link
+diretto "Prenota ora" quando lo stato e' `notified`. Le richieste del
+cliente vengono cancellate anche alla cancellazione account
+(`deleteWaitlistEntriesForPhone`, stesso principio di
+`deleteAppointmentsForPhone`).
+
+Estratta in questo stesso ciclo `getAuthenticatedCalendarForBusiness`
+(`lib/businesses.ts`): prima duplicata identica in
+`app/account/actions.ts` e `app/account/prenota/actions.ts` (costruzione
+del client Calendar autenticato + persistenza della cache del token in
+caso di refresh), ora un solo posto — il nuovo cron ne aveva bisogno una
+terza volta, occasione per consolidarla invece di copiarla ancora.
+
+**Debito noto**: `joinWaitlistAction` non controlla se il cliente ha gia'
+un appuntamento attivo lo stesso giorno (regola che invece
+`confirmBookingAction`/il motore AI applicano alla prenotazione vera) —
+nel caso raro in cui lo slot richiesto si liberi, la notifica push arriva
+comunque, ma il tentativo di prenotarla verrebbe poi onestamente rifiutato
+da `confirmBookingAction` per lo stesso motivo. Non e' un fallimento
+silenzioso (il cliente vede comunque il rifiuto reale al momento di
+prenotare), solo una notifica potenzialmente inutile in un caso limite —
+da rivedere se si rivela un problema pratico.
+
 ## Prossimi anelli, in ordine
 
 1. Whitelist esplicita e protocollo di escalation come logica vera,

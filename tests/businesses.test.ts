@@ -12,11 +12,23 @@ jest.mock('@/lib/supabase', () => {
   };
 });
 
+const mockGetAuthenticatedGoogleClient = jest.fn();
+jest.mock('@/lib/googleAuth', () => ({
+  getAuthenticatedGoogleClient: (...args: unknown[]) => mockGetAuthenticatedGoogleClient(...args),
+}));
+
+const mockBuildCalendarClient = jest.fn((..._args: unknown[]) => 'fake-calendar-client');
+jest.mock('@/lib/calendar', () => ({
+  buildCalendarClient: (...args: unknown[]) => mockBuildCalendarClient(...args),
+}));
+
 import {
+  getAuthenticatedCalendarForBusiness,
   getBusiness,
   updateAssistantSettings,
   updateAvailability,
   updateGoogleTokenCache,
+  type BusinessRecord,
 } from '@/lib/businesses';
 import type { WeeklyHours } from '@/lib/weeklyHours';
 
@@ -215,5 +227,53 @@ describe('updateGoogleTokenCache', () => {
     await expect(
       updateGoogleTokenCache('biz-1', 'nuovo-token', '2026-07-30T16:00:00.000Z')
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('getAuthenticatedCalendarForBusiness', () => {
+  const BUSINESS: BusinessRecord = {
+    id: 'biz-1',
+    name: 'M-Barber',
+    weeklyHours: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] },
+    timezone: 'Europe/Rome',
+    slotGranularityMinutes: 30,
+    ownerPhoneNumber: null,
+    minNoticeHours: 5,
+    googleAccessToken: 'token-in-cache',
+    googleAccessTokenExpiresAt: '2026-08-01T00:00:00.000Z',
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('costruisce il client dal token in cache senza persistere nulla se non e avvenuto un vero refresh', async () => {
+    mockGetAuthenticatedGoogleClient.mockResolvedValue({ client: 'fake-oauth-client' });
+
+    const calendar = await getAuthenticatedCalendarForBusiness(BUSINESS);
+
+    expect(mockGetAuthenticatedGoogleClient).toHaveBeenCalledWith({
+      accessToken: 'token-in-cache',
+      expiresAt: '2026-08-01T00:00:00.000Z',
+    });
+    expect(mockBuildCalendarClient).toHaveBeenCalledWith('fake-oauth-client');
+    expect(calendar).toBe('fake-calendar-client');
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('persiste in businesses il nuovo token quando getAuthenticatedGoogleClient segnala un vero refresh', async () => {
+    mockGetAuthenticatedGoogleClient.mockResolvedValue({
+      client: 'fake-oauth-client',
+      refreshedToken: { accessToken: 'nuovo-token', expiresAt: '2026-08-13T00:00:00.000Z' },
+    });
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    await getAuthenticatedCalendarForBusiness(BUSINESS);
+
+    expect(mockUpdate).toHaveBeenCalledWith({
+      google_access_token: 'nuovo-token',
+      google_access_token_expires_at: '2026-08-13T00:00:00.000Z',
+    });
+    expect(mockUpdateEq).toHaveBeenCalledWith('id', 'biz-1');
   });
 });

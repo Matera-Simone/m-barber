@@ -290,6 +290,40 @@ interface BusyInterval {
   end: number;
 }
 
+// Candidati di griglia grezzi (non ancora filtrati per finestra/preavviso/
+// sovrapposizione), condivisi tra computeFreeSlotsForDay e
+// computeDayScheduleForDay sotto — un solo posto dove vive la generazione
+// della griglia stessa, per non rischiare che i due percorsi finiscano per
+// generare candidati diversi.
+//
+// La griglia fissa (ogni slotGranularityMinutes) riparte da capo per OGNI
+// fascia, non da un'unica griglia globale sull'intera giornata — altrimenti
+// il primo slot dopo un buco (es. le 15:00 dopo una pausa 13:00-15:00)
+// potrebbe non cadere esattamente sull'orario di apertura della fascia, se
+// granularita' e orario di apertura non si dividono esattamente. Unita a un
+// candidato esatto per ogni appuntamento esistente — il suo istante di fine
+// — per lo stesso motivo di sempre: un appuntamento che finisce fuori
+// griglia (es. un servizio da 45 minuti su una griglia a 30) lascerebbe
+// altrimenti un buco reale invisibile alla sola griglia. Un Set unifica gli
+// insiemi e scarta i duplicati esatti.
+function generateSlotCandidates(
+  windowsMillis: { start: number; end: number }[],
+  durationMs: number,
+  granularityMs: number,
+  busyIntervals: BusyInterval[]
+): number[] {
+  const candidateMillis = new Set<number>();
+  for (const win of windowsMillis) {
+    for (let slotStart = win.start; slotStart + durationMs <= win.end; slotStart += granularityMs) {
+      candidateMillis.add(slotStart);
+    }
+  }
+  for (const b of busyIntervals) {
+    candidateMillis.add(b.end);
+  }
+  return Array.from(candidateMillis).sort((a, b) => a - b);
+}
+
 // Nucleo di calcolo condiviso tra checkDayAvailability (un giorno, busy
 // preso con una chiamata dedicata a quella sola giornata) e
 // checkMonthAvailability (un mese intero, stesso calcolo ripetuto per
@@ -314,29 +348,9 @@ function computeFreeSlotsForDay(
   const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
   const granularityMs = business.slotGranularityMinutes * 60_000;
   const durationMs = service.durationMinutes * 60_000;
-
-  // Candidati: la griglia fissa (ogni slotGranularityMinutes) riparte da
-  // capo per OGNI fascia, non da un'unica griglia globale sull'intera
-  // giornata — altrimenti il primo slot dopo un buco (es. le 15:00 dopo
-  // una pausa 13:00-15:00) potrebbe non cadere esattamente sull'orario di
-  // apertura della fascia, se granularita' e orario di apertura non si
-  // dividono esattamente. Unita a un candidato esatto per ogni appuntamento
-  // esistente — il suo istante di fine — per lo stesso motivo di sempre: un
-  // appuntamento che finisce fuori griglia (es. un servizio da 45 minuti su
-  // una griglia a 30) lascerebbe altrimenti un buco reale invisibile alla
-  // sola griglia. Un Set unifica gli insiemi e scarta i duplicati esatti.
-  const candidateMillis = new Set<number>();
-  for (const win of windowsMillis) {
-    for (let slotStart = win.start; slotStart + durationMs <= win.end; slotStart += granularityMs) {
-      candidateMillis.add(slotStart);
-    }
-  }
-  for (const b of busyIntervals) {
-    candidateMillis.add(b.end);
-  }
+  const sortedCandidates = generateSlotCandidates(windowsMillis, durationMs, granularityMs, busyIntervals);
 
   const freeSlots: string[] = [];
-  const sortedCandidates = Array.from(candidateMillis).sort((a, b) => a - b);
 
   for (const slotStart of sortedCandidates) {
     const slotEnd = slotStart + durationMs;
@@ -356,6 +370,52 @@ function computeFreeSlotsForDay(
   }
 
   return { hasAvailability: freeSlots.length > 0, freeSlots };
+}
+
+export interface DaySlot {
+  time: string;
+  available: boolean;
+}
+
+/**
+ * Come computeFreeSlotsForDay, ma restituisce OGNI slot della griglia (non
+ * solo i liberi, non tagliato a un tetto), ciascuno con il proprio esito.
+ * Nata per la lista d'attesa: il cliente deve poter scegliere anche un
+ * orario gia' occupato per chiedere di essere avvisato se si libera, non
+ * solo scegliere tra quelli gia' liberi. Stessa identica griglia di
+ * candidati (generateSlotCandidates) di computeFreeSlotsForDay — un solo
+ * posto dove vive la generazione, cosi' i due percorsi non possono
+ * disallinearsi tra loro.
+ */
+function computeDayScheduleForDay(
+  dayKey: string,
+  service: AvailabilityService,
+  business: AvailabilityBusinessConfig,
+  busyIntervals: BusyInterval[]
+): DaySlot[] {
+  const isoWeekday = getIsoWeekday(dayKey);
+  const windows = business.weeklyHours[isoWeekday] ?? [];
+  if (windows.length === 0) return [];
+
+  const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
+  const granularityMs = business.slotGranularityMinutes * 60_000;
+  const durationMs = service.durationMinutes * 60_000;
+  const sortedCandidates = generateSlotCandidates(windowsMillis, durationMs, granularityMs, busyIntervals);
+
+  const slots: DaySlot[] = [];
+
+  for (const slotStart of sortedCandidates) {
+    const slotEnd = slotStart + durationMs;
+    if (!isWithinAnyWindowMillis(slotStart, slotEnd, windowsMillis)) continue;
+
+    const slotStartIso = new Date(slotStart).toISOString();
+    if (!hasEnoughNotice(slotStartIso, business.minNoticeHours)) continue;
+
+    const available = !busyIntervals.some((b) => intervalsOverlap(slotStart, slotEnd, b.start, b.end));
+    slots.push({ time: slotStartIso, available });
+  }
+
+  return slots;
 }
 
 function busyFromFreebusyResult(busy: { start?: string | null; end?: string | null }[]): BusyInterval[] {
@@ -381,6 +441,35 @@ function busyFromFreebusyResult(busy: { start?: string | null; end?: string | nu
  * computeFreeSlotsForDay, deterministicamente, mai lasciata dedurre al
  * modello o all'interfaccia che chiama.
  */
+// Una sola chiamata freebusy per l'intera giornata, dalla prima fascia
+// all'ultima: se c'e' un buco tra due fasce (es. la pausa pranzo), freebusy
+// non lo segnala mai come occupato di per se' — l'esclusione di quel buco
+// viene dalla generazione dei candidati (generateSlotCandidates), non da
+// questa chiamata. null se il giorno e' di chiusura settimanale: nessuna
+// chiamata a Google in quel caso. Condivisa tra checkDayAvailability e
+// getDaySchedule, un solo posto dove vive il fetch per un singolo giorno.
+async function fetchDayBusyIntervals(
+  calendar: CalendarClient,
+  dayKey: string,
+  business: AvailabilityBusinessConfig
+): Promise<BusyInterval[] | null> {
+  const isoWeekday = getIsoWeekday(dayKey);
+  const windows = business.weeklyHours[isoWeekday] ?? [];
+  if (windows.length === 0) return null;
+
+  const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
+  const outerStart = windowsMillis[0].start;
+  const outerEnd = windowsMillis[windowsMillis.length - 1].end;
+
+  const { busy } = await checkAvailability(
+    calendar,
+    new Date(outerStart).toISOString(),
+    new Date(outerEnd).toISOString()
+  );
+
+  return busyFromFreebusyResult(busy);
+}
+
 export async function checkDayAvailability(
   calendar: CalendarClient,
   dayKey: string,
@@ -388,28 +477,29 @@ export async function checkDayAvailability(
   business: AvailabilityBusinessConfig,
   maxSlots: number = MAX_DAY_AVAILABILITY_SLOTS
 ): Promise<{ hasAvailability: boolean; freeSlots: string[] }> {
-  const isoWeekday = getIsoWeekday(dayKey);
-  const windows = business.weeklyHours[isoWeekday] ?? [];
-  if (windows.length === 0) {
-    return { hasAvailability: false, freeSlots: [] };
-  }
+  const busyIntervals = await fetchDayBusyIntervals(calendar, dayKey, business);
+  if (busyIntervals === null) return { hasAvailability: false, freeSlots: [] };
 
-  const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
-  const outerStart = windowsMillis[0].start;
-  const outerEnd = windowsMillis[windowsMillis.length - 1].end;
+  return computeFreeSlotsForDay(dayKey, service, business, busyIntervals, maxSlots);
+}
 
-  // Una sola chiamata freebusy per l'intera giornata, dalla prima fascia
-  // all'ultima: se c'e' un buco tra due fasce (es. la pausa pranzo),
-  // freebusy non lo segnala mai come occupato di per se' — l'esclusione
-  // di quel buco viene dalla generazione dei candidati in
-  // computeFreeSlotsForDay, non da questa chiamata.
-  const { busy } = await checkAvailability(
-    calendar,
-    new Date(outerStart).toISOString(),
-    new Date(outerEnd).toISOString()
-  );
+/**
+ * Come checkDayAvailability, ma per la vista completa della giornata (vedi
+ * computeDayScheduleForDay): serve alla lista d'attesa, dove il cliente
+ * deve poter scegliere anche un orario occupato. Stessa singola chiamata
+ * freebusy (fetchDayBusyIntervals), mai due chiamate Calendar per la
+ * stessa schermata.
+ */
+export async function getDaySchedule(
+  calendar: CalendarClient,
+  dayKey: string,
+  service: AvailabilityService,
+  business: AvailabilityBusinessConfig
+): Promise<DaySlot[]> {
+  const busyIntervals = await fetchDayBusyIntervals(calendar, dayKey, business);
+  if (busyIntervals === null) return [];
 
-  return computeFreeSlotsForDay(dayKey, service, business, busyFromFreebusyResult(busy), maxSlots);
+  return computeDayScheduleForDay(dayKey, service, business, busyIntervals);
 }
 
 /**

@@ -1,12 +1,18 @@
 'use client';
 
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Bell, BellRing, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
+import type { DaySlot } from '@/lib/calendar';
 import { addMonths, buildMonthGrid, isoWeekdayOf, monthKeyOf } from '@/lib/calendarGrid';
 import { formatDayHeader, formatMonthYearLabel, formatTimeOnly, isMorningSlot } from '@/lib/dateFormat';
-import { confirmBookingAction, getDayAvailabilityAction, getMonthAvailabilityAction } from './actions';
+import {
+  confirmBookingAction,
+  getDayAvailabilityAction,
+  getMonthAvailabilityAction,
+  joinWaitlistAction,
+} from './actions';
 
 // LUN..DOM, sempre in quest'ordine: intestazione statica della griglia
 // (nessun mese hardcoded qui, solo i nomi dei giorni della settimana,
@@ -38,7 +44,7 @@ type Step = 'service' | 'day' | 'confirm' | 'success';
 type SlotsState =
   | { status: 'loading' }
   | { status: 'error'; error: string }
-  | { status: 'loaded'; freeSlots: string[] };
+  | { status: 'loaded'; slots: DaySlot[] };
 
 // Quali giorni del MESE mostrato hanno almeno uno slot libero — una sola
 // chiamata per l'intero mese (getMonthAvailabilityAction), non una per
@@ -61,16 +67,14 @@ const STEP_INDICATOR = [
   { key: 'confirm' as const, label: 'Conferma' },
 ];
 
-// Raggruppa gli slot liberi in Mattina/Pomeriggio (soglia 14:00, nel fuso
-// del salone) solo per la presentazione: gli orari restano esattamente
-// quelli restituiti dal sistema, nessun filtro o invenzione — un gruppo
-// vuoto viene omesso del tutto (mai un'intestazione senza slot sotto).
-function groupSlotsByPeriod(
-  freeSlots: string[],
-  timezone: string
-): { label: string; slots: string[] }[] {
-  const morning = freeSlots.filter((iso) => isMorningSlot(iso, timezone));
-  const afternoon = freeSlots.filter((iso) => !isMorningSlot(iso, timezone));
+// Raggruppa l'intera griglia (liberi E occupati, vedi B nel piano) in
+// Mattina/Pomeriggio (soglia 14:00, nel fuso del salone) solo per la
+// presentazione: gli orari restano esattamente quelli restituiti dal
+// sistema, nessun filtro o invenzione — un gruppo vuoto viene omesso del
+// tutto (mai un'intestazione senza slot sotto).
+function groupSlotsByPeriod(slots: DaySlot[], timezone: string): { label: string; slots: DaySlot[] }[] {
+  const morning = slots.filter((slot) => isMorningSlot(slot.time, timezone));
+  const afternoon = slots.filter((slot) => !isMorningSlot(slot.time, timezone));
   return [
     { label: 'Mattina', slots: morning },
     { label: 'Pomeriggio', slots: afternoon },
@@ -139,6 +143,14 @@ export default function BookingFlow({
   // gia' scoperto.
   const [emptyDayKeys, setEmptyDayKeys] = useState<Set<string>>(new Set());
   const [monthAvailability, setMonthAvailability] = useState<MonthAvailabilityState>({ status: 'idle' });
+  // Stato per-slot della lista d'attesa (chiave: l'iso dello slot occupato
+  // toccato) — solo feedback immediato in questa schermata, non la vera
+  // fonte di verita' (quella e' la sezione "Le tue richieste in lista
+  // d'attesa" nella Home cliente, che rilegge da Supabase). Un solo errore
+  // condiviso (non per-slot): un tentativo alla volta nella pratica, stessa
+  // semplicita' di confirmError sotto.
+  const [waitlistStatus, setWaitlistStatus] = useState<Record<string, 'joining' | 'joined'>>({});
+  const [waitlistError, setWaitlistError] = useState<string | null>(null);
 
   const selectedService = useMemo(
     () => services.find((s) => s.id === selectedServiceId) ?? null,
@@ -160,6 +172,8 @@ export default function BookingFlow({
     if (step !== 'day' || !selectedServiceId) return;
     let cancelled = false;
     setSlotsState({ status: 'loading' });
+    setWaitlistStatus({});
+    setWaitlistError(null);
 
     getDayAvailabilityAction(selectedServiceId, dayKey).then((result) => {
       if (cancelled) return;
@@ -167,8 +181,8 @@ export default function BookingFlow({
         setSlotsState({ status: 'error', error: result.error });
         return;
       }
-      setSlotsState({ status: 'loaded', freeSlots: result.freeSlots });
-      if (result.freeSlots.length === 0) {
+      setSlotsState({ status: 'loaded', slots: result.slots });
+      if (!result.hasAvailability) {
         setEmptyDayKeys((prev) => new Set(prev).add(`${selectedServiceId}:${dayKey}`));
       }
     });
@@ -218,6 +232,24 @@ export default function BookingFlow({
     setSelectedSlot(iso);
     setConfirmError(null);
     setStep('confirm');
+  }
+
+  async function requestWaitlist(iso: string) {
+    if (!selectedServiceId) return;
+    setWaitlistError(null);
+    setWaitlistStatus((prev) => ({ ...prev, [iso]: 'joining' }));
+
+    const result = await joinWaitlistAction(selectedServiceId, iso);
+    if (!result.success) {
+      setWaitlistStatus((prev) => {
+        const next = { ...prev };
+        delete next[iso];
+        return next;
+      });
+      setWaitlistError(result.error);
+      return;
+    }
+    setWaitlistStatus((prev) => ({ ...prev, [iso]: 'joined' }));
   }
 
   async function handleConfirm() {
@@ -446,34 +478,74 @@ export default function BookingFlow({
               <p className="text-sm text-ink/60">Verifico gli orari disponibili…</p>
             )}
             {slotsState.status === 'error' && <p className="text-sm text-brick">{slotsState.error}</p>}
-            {slotsState.status === 'loaded' && slotsState.freeSlots.length === 0 && (
+            {slotsState.status === 'loaded' && slotsState.slots.length === 0 && (
               <p className="text-sm text-ink/60">
-                Nessun orario libero questo giorno: prova un altro giorno dal calendario qui sopra.
+                Il salone è chiuso questo giorno: prova un altro giorno dal calendario qui sopra.
               </p>
             )}
-            {slotsState.status === 'loaded' && slotsState.freeSlots.length > 0 && (
+            {slotsState.status === 'loaded' && slotsState.slots.length > 0 && (
               <div className="space-y-6">
-                {groupSlotsByPeriod(slotsState.freeSlots, timezone).map((group) => (
+                {groupSlotsByPeriod(slotsState.slots, timezone).map((group) => (
                   <div key={group.label}>
                     <p className="mb-3 text-xs font-medium uppercase tracking-wide text-ink/50">
                       {group.label}
                     </p>
                     <div className="grid grid-cols-3 gap-3">
-                      {group.slots.map((iso) => (
-                        <button
-                          key={iso}
-                          type="button"
-                          onClick={() => selectSlot(iso)}
-                          className="rounded-xl border border-hairline bg-surface py-3 text-center font-mono text-ink transition-all active:scale-95 hover:border-acid hover:bg-acid/10"
-                        >
-                          {formatTimeOnly(iso, timezone)}
-                        </button>
-                      ))}
+                      {group.slots.map((slot) => {
+                        if (slot.available) {
+                          return (
+                            <button
+                              key={slot.time}
+                              type="button"
+                              onClick={() => selectSlot(slot.time)}
+                              className="rounded-xl border border-hairline bg-surface py-3 text-center font-mono text-ink transition-all active:scale-95 hover:border-acid hover:bg-acid/10"
+                            >
+                              {formatTimeOnly(slot.time, timezone)}
+                            </button>
+                          );
+                        }
+
+                        // Occupato: nessuna prenotazione diretta possibile
+                        // (il piano B della richiesta), ma il cliente puo'
+                        // chiedere di essere avvisato se si libera.
+                        const status = waitlistStatus[slot.time];
+                        if (status === 'joined') {
+                          return (
+                            <div
+                              key={slot.time}
+                              className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-acid/40 bg-acid/10 py-3 text-center"
+                            >
+                              <BellRing className="h-3.5 w-3.5 text-acid" aria-hidden="true" />
+                              <span className="font-mono text-xs text-ink/70">
+                                {formatTimeOnly(slot.time, timezone)}
+                              </span>
+                              <span className="text-[10px] font-medium text-acid">Ti avviseremo</span>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={slot.time}
+                            type="button"
+                            disabled={status === 'joining'}
+                            onClick={() => requestWaitlist(slot.time)}
+                            className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-hairline py-3 text-center text-ink/50 transition-colors hover:border-acid/40 hover:text-ink disabled:opacity-50"
+                          >
+                            <span className="font-mono text-sm">{formatTimeOnly(slot.time, timezone)}</span>
+                            <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide">
+                              <Bell className="h-3 w-3" aria-hidden="true" />
+                              {status === 'joining' ? '...' : 'Avvisami'}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
               </div>
             )}
+            {waitlistError && <p className="mt-4 text-sm text-brick">{waitlistError}</p>}
           </div>
         </section>
       )}

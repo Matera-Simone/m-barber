@@ -93,6 +93,17 @@ jest.mock('@/lib/whatsapp', () => {
   };
 });
 
+jest.mock('@/lib/webPush', () => {
+  // notifyOwnerPush e' mockata allo stesso modo di notifyOwner sopra: il
+  // suo comportamento reale (invio web-push, rimozione iscrizioni scadute)
+  // ha i suoi test dedicati in tests/webPush.test.ts.
+  const mockNotifyOwnerPush = jest.fn();
+  return {
+    notifyOwnerPush: mockNotifyOwnerPush,
+    __mocks: { mockNotifyOwnerPush },
+  };
+});
+
 jest.mock('@/lib/supabase', () => {
   // businesses: .select(...).limit(1).maybeSingle()
   const mockBusinessMaybeSingle = jest.fn();
@@ -192,6 +203,7 @@ const {
   mockCheckDayAvailability,
 } = jest.requireMock('@/lib/calendar').__mocks;
 const { mockNotifyOwner } = jest.requireMock('@/lib/whatsapp').__mocks;
+const { mockNotifyOwnerPush } = jest.requireMock('@/lib/webPush').__mocks;
 const { mockLogAppointmentEvent } = jest.requireMock('@/lib/appointmentEvents').__mocks;
 const { mockGetAuthenticatedGoogleClient } = jest.requireMock('@/lib/googleAuth').__mocks;
 const {
@@ -936,6 +948,10 @@ describe('askReceptionist', () => {
     expect(ownerMessage).toMatch(/non salvato nel sistema/i);
     expect(ownerMessage).toContain('14:00 del 30-07-2026');
     expect(ownerMessage).not.toContain(start);
+
+    expect(mockNotifyOwnerPush).toHaveBeenCalledTimes(1);
+    const [, pushMessage] = mockNotifyOwnerPush.mock.calls[0];
+    expect(pushMessage.title).toMatch(/attenzione/i);
   });
 
   it('la notifica di successo pieno e quella di bookkeeping fallito non vengono mai inviate insieme nello stesso turno', async () => {
@@ -961,6 +977,11 @@ describe('askReceptionist', () => {
     expect(successMessage).toMatch(/nuova prenotazione/i);
     expect(successMessage).not.toMatch(/attenzione/i);
 
+    expect(mockNotifyOwnerPush).toHaveBeenCalledTimes(1);
+    const [, successPushMessage] = mockNotifyOwnerPush.mock.calls[0];
+    expect(successPushMessage.title).toMatch(/nuova prenotazione/i);
+    expect(successPushMessage.title).not.toMatch(/attenzione/i);
+
     jest.clearAllMocks();
 
     // Scenario B: calendario riuscito ma bookkeeping fallito -> solo la
@@ -982,6 +1003,10 @@ describe('askReceptionist', () => {
     const [, mismatchMessage] = mockNotifyOwner.mock.calls[0];
     expect(mismatchMessage).toMatch(/attenzione/i);
     expect(mismatchMessage).not.toMatch(/^nuova prenotazione/i);
+
+    expect(mockNotifyOwnerPush).toHaveBeenCalledTimes(1);
+    const [, mismatchPushMessage] = mockNotifyOwnerPush.mock.calls[0];
+    expect(mismatchPushMessage.title).toMatch(/attenzione/i);
   });
 
   it('continua a gestire strumenti finche il modello non risponde con solo testo (ciclo, non un singolo if)', async () => {

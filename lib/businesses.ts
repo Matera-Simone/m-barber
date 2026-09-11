@@ -1,3 +1,5 @@
+import { buildCalendarClient, type CalendarClient } from './calendar';
+import { getAuthenticatedGoogleClient } from './googleAuth';
 import { supabase } from './supabase';
 import { parseWeeklyHours, serializeWeeklyHours, type WeeklyHours } from './weeklyHours';
 
@@ -70,6 +72,26 @@ export async function updateGoogleTokenCache(
   if (error) {
     console.error('Errore nel salvare la cache del token OAuth Google su Supabase:', error);
   }
+}
+
+/**
+ * Client Calendar gia' autenticato per questo salone, riusando la cache del
+ * token OAuth (persistendola di nuovo se getAuthenticatedGoogleClient ha
+ * fatto un vero refresh) — stesso identico codice prima duplicato uguale in
+ * app/account/actions.ts e app/account/prenota/actions.ts, ora vive in un
+ * solo posto. Prende un BusinessRecord (non un id) perche' chi chiama ha
+ * gia' il salone in mano nella stragrande maggioranza dei casi: evita una
+ * seconda query solo per questo.
+ */
+export async function getAuthenticatedCalendarForBusiness(business: BusinessRecord): Promise<CalendarClient> {
+  const { client, refreshedToken } = await getAuthenticatedGoogleClient({
+    accessToken: business.googleAccessToken,
+    expiresAt: business.googleAccessTokenExpiresAt,
+  });
+  if (refreshedToken) {
+    await updateGoogleTokenCache(business.id, refreshedToken.accessToken, refreshedToken.expiresAt);
+  }
+  return buildCalendarClient(client);
 }
 
 // Aggiorna solo la colonna di "Quando sono disponibile": un salvataggio

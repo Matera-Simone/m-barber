@@ -25,6 +25,7 @@ import { formatLocalDateTime, formatOwnerDateTime, toDayKey } from './dateFormat
 import { getAuthenticatedGoogleClient } from './googleAuth';
 import { supabase } from './supabase';
 import { notifyOwner } from './whatsapp';
+import { notifyOwnerPush } from './webPush';
 import {
   formatWeeklyHoursForPrompt,
   getIsoWeekday,
@@ -1402,6 +1403,11 @@ export async function askReceptionist({
                   business,
                   `Nuova prenotazione: ${serviceName}, cliente ${from}, orario ${formatOwnerDateTime(start, business.timezone)}.`
                 );
+                await notifyOwnerPush(business.id, {
+                  title: 'Nuova prenotazione',
+                  body: `${from} ha prenotato ${serviceName} per il ${formatOwnerDateTime(start, business.timezone)}.`,
+                  url: '/',
+                });
               } else {
                 // L'appuntamento esiste per davvero su Calendar ma non nel
                 // nostro sistema: un futuro reschedule/cancel del cliente
@@ -1414,6 +1420,11 @@ export async function askReceptionist({
                   business,
                   `ATTENZIONE: appuntamento creato su Calendar (${serviceName}, cliente ${from}, ${formatOwnerDateTime(start, business.timezone)}) ma NON salvato nel sistema di prenotazione. Un cliente che in futuro chiedesse di spostarlo o cancellarlo potrebbe risultare "nessuna prenotazione trovata" anche se l'appuntamento e' reale: verificare a mano su Calendar.`
                 );
+                await notifyOwnerPush(business.id, {
+                  title: 'ATTENZIONE: verifica su Calendar',
+                  body: `Appuntamento creato su Calendar (${serviceName}, cliente ${from}, ${formatOwnerDateTime(start, business.timezone)}) ma NON salvato nel sistema di prenotazione: verificare a mano.`,
+                  url: '/',
+                });
               }
             }
 

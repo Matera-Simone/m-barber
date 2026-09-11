@@ -90,31 +90,29 @@ jest.mock('@/lib/appointmentEvents', () => ({
 }));
 
 const mockGetBusiness = jest.fn();
-const mockUpdateGoogleTokenCache = jest.fn();
+const mockGetAuthenticatedCalendarForBusiness = jest.fn((..._args: unknown[]) => 'fake-calendar-client');
 jest.mock('@/lib/businesses', () => ({
   getBusiness: (...args: unknown[]) => mockGetBusiness(...args),
-  updateGoogleTokenCache: (...args: unknown[]) => mockUpdateGoogleTokenCache(...args),
+  getAuthenticatedCalendarForBusiness: (...args: unknown[]) => mockGetAuthenticatedCalendarForBusiness(...args),
 }));
 
-const mockBuildCalendarClient = jest.fn((..._args: unknown[]) => 'fake-calendar-client');
 const mockCancelAppointment = jest.fn();
 jest.mock('@/lib/calendar', () => {
   const { hasEnoughNotice } = jest.requireActual('@/lib/calendar');
   return {
-    buildCalendarClient: (...args: unknown[]) => mockBuildCalendarClient(...args),
     cancelAppointment: (...args: unknown[]) => mockCancelAppointment(...args),
     hasEnoughNotice,
   };
 });
 
-const mockGetAuthenticatedGoogleClient = jest.fn();
-jest.mock('@/lib/googleAuth', () => ({
-  getAuthenticatedGoogleClient: (...args: unknown[]) => mockGetAuthenticatedGoogleClient(...args),
-}));
-
 const mockNotifyOwnerPush = jest.fn();
 jest.mock('@/lib/webPush', () => ({
   notifyOwnerPush: (...args: unknown[]) => mockNotifyOwnerPush(...args),
+}));
+
+const mockDeleteWaitlistEntriesForPhone = jest.fn();
+jest.mock('@/lib/waitlist', () => ({
+  deleteWaitlistEntriesForPhone: (...args: unknown[]) => mockDeleteWaitlistEntriesForPhone(...args),
 }));
 
 import {
@@ -386,7 +384,6 @@ describe('cancelClientAppointmentAction', () => {
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetBusiness.mockResolvedValue(BUSINESS);
     mockFindActiveAppointments.mockResolvedValue([activeAppointment()]);
-    mockGetAuthenticatedGoogleClient.mockResolvedValue({ client: 'fake-oauth-client' });
     mockCancelAppointment.mockResolvedValue({ success: true });
     mockCancelAppointmentRecord.mockResolvedValue(true);
     mockGetClientName.mockResolvedValue('Simone Matera');
@@ -489,11 +486,11 @@ describe('deleteClientAccountAction', () => {
     mockGetBusiness.mockResolvedValue(BUSINESS);
     mockGetClientName.mockResolvedValue('Simone Matera');
     mockFindActiveAppointments.mockResolvedValue([]);
-    mockGetAuthenticatedGoogleClient.mockResolvedValue({ client: 'fake-oauth-client' });
     mockCancelAppointment.mockResolvedValue({ success: true });
     mockDeleteAppointmentEventsForPhone.mockResolvedValue(true);
     mockDeleteAppointmentsForPhone.mockResolvedValue(true);
     mockDeleteConversationSession.mockResolvedValue(true);
+    mockDeleteWaitlistEntriesForPhone.mockResolvedValue(true);
     mockDeleteClient.mockResolvedValue(true);
   });
 
@@ -524,6 +521,7 @@ describe('deleteClientAccountAction', () => {
     expect(mockDeleteAppointmentEventsForPhone).toHaveBeenCalledWith('393664571614');
     expect(mockDeleteAppointmentsForPhone).toHaveBeenCalledWith('393664571614');
     expect(mockDeleteConversationSession).toHaveBeenCalledWith('393664571614');
+    expect(mockDeleteWaitlistEntriesForPhone).toHaveBeenCalledWith('393664571614');
     expect(mockDeleteClient).toHaveBeenCalledWith('393664571614');
     expect(mockCookieDelete).toHaveBeenCalledWith('client_session');
     expect(mockNotifyOwnerPush).toHaveBeenCalledWith(
@@ -581,6 +579,15 @@ describe('deleteClientAccountAction', () => {
     expect(result).toEqual({ success: false, error: expect.any(String) });
     expect(mockDeleteClient).not.toHaveBeenCalled();
     expect(mockCookieDelete).not.toHaveBeenCalled();
+  });
+
+  it('se la cancellazione delle richieste in lista d-attesa fallisce, non elimina l-account', async () => {
+    mockDeleteWaitlistEntriesForPhone.mockResolvedValue(false);
+
+    const result = await deleteClientAccountAction();
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockDeleteClient).not.toHaveBeenCalled();
   });
 
   it('se la cancellazione finale dell-account fallisce, risponde onestamente senza disconnettere', async () => {

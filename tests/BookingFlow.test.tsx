@@ -8,10 +8,12 @@ import userEvent from '@testing-library/user-event';
 const mockGetDayAvailabilityAction = jest.fn();
 const mockGetMonthAvailabilityAction = jest.fn();
 const mockConfirmBookingAction = jest.fn();
+const mockJoinWaitlistAction = jest.fn();
 jest.mock('@/app/account/prenota/actions', () => ({
   getDayAvailabilityAction: (...args: unknown[]) => mockGetDayAvailabilityAction(...args),
   getMonthAvailabilityAction: (...args: unknown[]) => mockGetMonthAvailabilityAction(...args),
   confirmBookingAction: (...args: unknown[]) => mockConfirmBookingAction(...args),
+  joinWaitlistAction: (...args: unknown[]) => mockJoinWaitlistAction(...args),
 }));
 
 import BookingFlow from '@/app/account/prenota/BookingFlow';
@@ -34,6 +36,10 @@ beforeEach(() => {
     success: true,
     hasAvailability: true,
     freeSlots: ['2026-08-13T09:00:00.000Z', '2026-08-13T09:30:00.000Z'],
+    slots: [
+      { time: '2026-08-13T09:00:00.000Z', available: true },
+      { time: '2026-08-13T09:30:00.000Z', available: true },
+    ],
   });
   // Default: nessun dato di disponibilita' mensile ancora arrivato — la
   // griglia ricade sulla sola stima client-side (passato/chiusura fissa),
@@ -144,7 +150,10 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
       success: true,
       hasAvailability: true,
       // 09:00 e 15:00 locali (Europe/Rome, CEST +2): un orario per gruppo.
-      freeSlots: ['2026-08-13T07:00:00.000Z', '2026-08-13T13:00:00.000Z'],
+      slots: [
+        { time: '2026-08-13T07:00:00.000Z', available: true },
+        { time: '2026-08-13T13:00:00.000Z', available: true },
+      ],
     });
     const user = userEvent.setup();
     await goToDayScreen(user);
@@ -159,7 +168,7 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     mockGetDayAvailabilityAction.mockResolvedValue({
       success: true,
       hasAvailability: true,
-      freeSlots: ['2026-08-13T07:00:00.000Z'], // 09:00 locale
+      slots: [{ time: '2026-08-13T07:00:00.000Z', available: true }], // 09:00 locale
     });
     const user = userEvent.setup();
     await goToDayScreen(user);
@@ -172,7 +181,7 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     mockGetDayAvailabilityAction.mockResolvedValue({
       success: true,
       hasAvailability: true,
-      freeSlots: ['2026-08-13T13:00:00.000Z'], // 15:00 locale
+      slots: [{ time: '2026-08-13T13:00:00.000Z', available: true }], // 15:00 locale
     });
     const user = userEvent.setup();
     await goToDayScreen(user);
@@ -181,27 +190,45 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     expect(screen.queryByText('Mattina')).not.toBeInTheDocument();
   });
 
-  it('mostra un messaggio onesto quando il giorno non ha nessuno slot libero', async () => {
+  it('mostra un messaggio onesto quando il salone e chiuso questo giorno', async () => {
     mockGetDayAvailabilityAction.mockResolvedValue({
       success: true,
       hasAvailability: false,
-      freeSlots: [],
+      slots: [],
     });
     const user = userEvent.setup();
     await goToDayScreen(user);
 
-    expect(await screen.findByText(/nessun orario libero/i)).toBeInTheDocument();
+    expect(await screen.findByText(/il salone è chiuso questo giorno/i)).toBeInTheDocument();
+  });
+
+  it('un giorno aperto ma completamente occupato mostra l-intera griglia con "Avvisami", non un messaggio di rinuncia', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: false,
+      slots: [
+        { time: '2026-08-13T09:00:00.000Z', available: false },
+        { time: '2026-08-13T09:30:00.000Z', available: false },
+      ],
+    });
+    const user = userEvent.setup();
+    await goToDayScreen(user);
+
+    expect(await screen.findByText('11:00')).toBeInTheDocument();
+    expect(screen.getByText('11:30')).toBeInTheDocument();
+    expect(screen.getAllByText('Avvisami')).toHaveLength(2);
+    expect(screen.queryByText(/il salone è chiuso/i)).not.toBeInTheDocument();
   });
 
   it('un giorno scoperto senza slot liberi diventa non ripetibile nel calendario, senza nuove richieste', async () => {
     mockGetDayAvailabilityAction.mockResolvedValueOnce({
       success: true,
       hasAvailability: false,
-      freeSlots: [],
+      slots: [{ time: '2026-08-13T09:00:00.000Z', available: false }],
     });
     const user = userEvent.setup();
     await goToDayScreen(user);
-    await screen.findByText(/nessun orario libero/i);
+    await screen.findByText('Avvisami');
 
     // Lo stesso giorno appena scoperto vuoto (2026-08-13, gia' selezionato)
     // e' ora disabilitato nella griglia — nessuna richiesta in piu' e'
@@ -391,6 +418,62 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     await waitFor(() =>
       expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-12-20')
     );
+  });
+});
+
+describe('BookingFlow — lista d-attesa su uno slot occupato', () => {
+  async function goToDayScreenWithOccupiedSlot(user: ReturnType<typeof userEvent.setup>) {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: true,
+      slots: [
+        { time: '2026-08-13T09:00:00.000Z', available: true },
+        { time: '2026-08-13T09:30:00.000Z', available: false },
+      ],
+    });
+    render(<BookingFlow {...DEFAULT_PROPS} />);
+    await user.click(screen.getByText('Taglio'));
+    await user.click(screen.getByRole('button', { name: 'Avanti →' }));
+    await screen.findByText('Avvisami');
+  }
+
+  it('un tap su "Avvisami" chiama joinWaitlistAction con il servizio e lo slot occupato', async () => {
+    mockJoinWaitlistAction.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    await goToDayScreenWithOccupiedSlot(user);
+
+    await user.click(screen.getByText('Avvisami'));
+
+    expect(mockJoinWaitlistAction).toHaveBeenCalledWith('svc-taglio', '2026-08-13T09:30:00.000Z');
+  });
+
+  it('su successo mostra una conferma inline al posto del bottone, senza cambiare schermata', async () => {
+    mockJoinWaitlistAction.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    await goToDayScreenWithOccupiedSlot(user);
+
+    await user.click(screen.getByText('Avvisami'));
+
+    expect(await screen.findByText('Ti avviseremo')).toBeInTheDocument();
+    expect(screen.queryByText('Avvisami')).not.toBeInTheDocument();
+    // Lo slot libero (11:00) resta prenotabile normalmente, invariato.
+    expect(screen.getByText('11:00')).toBeInTheDocument();
+  });
+
+  it('su fallimento mostra l-errore reale e lascia il bottone "Avvisami" di nuovo tappabile', async () => {
+    mockJoinWaitlistAction.mockResolvedValue({
+      success: false,
+      error: 'Questo orario si è appena liberato: prenotalo direttamente invece di metterti in coda.',
+    });
+    const user = userEvent.setup();
+    await goToDayScreenWithOccupiedSlot(user);
+
+    await user.click(screen.getByText('Avvisami'));
+
+    expect(
+      await screen.findByText('Questo orario si è appena liberato: prenotalo direttamente invece di metterti in coda.')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Avvisami')).toBeInTheDocument();
   });
 });
 

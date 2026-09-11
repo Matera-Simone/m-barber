@@ -10,10 +10,10 @@ jest.mock('@/lib/clientSession', () => ({
 }));
 
 const mockGetBusiness = jest.fn();
-const mockUpdateGoogleTokenCache = jest.fn();
+const mockGetAuthenticatedCalendarForBusiness = jest.fn();
 jest.mock('@/lib/businesses', () => ({
   getBusiness: (...args: unknown[]) => mockGetBusiness(...args),
-  updateGoogleTokenCache: (...args: unknown[]) => mockUpdateGoogleTokenCache(...args),
+  getAuthenticatedCalendarForBusiness: (...args: unknown[]) => mockGetAuthenticatedCalendarForBusiness(...args),
 }));
 
 const mockListServices = jest.fn();
@@ -21,21 +21,15 @@ jest.mock('@/lib/services', () => ({
   listServices: (...args: unknown[]) => mockListServices(...args),
 }));
 
-const mockGetAuthenticatedGoogleClient = jest.fn();
-jest.mock('@/lib/googleAuth', () => ({
-  getAuthenticatedGoogleClient: (...args: unknown[]) => mockGetAuthenticatedGoogleClient(...args),
-}));
-
 const mockCheckAvailability = jest.fn();
-const mockCheckDayAvailability = jest.fn();
+const mockGetDaySchedule = jest.fn();
 const mockCheckMonthAvailability = jest.fn();
 const mockBookAppointment = jest.fn();
 jest.mock('@/lib/calendar', () => {
   const { hasEnoughNotice, addMinutesIso } = jest.requireActual('@/lib/calendar');
   return {
-    buildCalendarClient: jest.fn(() => 'fake-calendar-client'),
     checkAvailability: (...args: unknown[]) => mockCheckAvailability(...args),
-    checkDayAvailability: (...args: unknown[]) => mockCheckDayAvailability(...args),
+    getDaySchedule: (...args: unknown[]) => mockGetDaySchedule(...args),
     checkMonthAvailability: (...args: unknown[]) => mockCheckMonthAvailability(...args),
     bookAppointment: (...args: unknown[]) => mockBookAppointment(...args),
     hasEnoughNotice,
@@ -60,15 +54,26 @@ jest.mock('@/lib/appointmentEvents', () => ({
   logAppointmentEvent: (...args: unknown[]) => mockLogAppointmentEvent(...args),
 }));
 
-const mockNotifyOwner = jest.fn();
-jest.mock('@/lib/whatsapp', () => ({
-  notifyOwner: (...args: unknown[]) => mockNotifyOwner(...args),
+const mockNotifyOwnerPush = jest.fn();
+jest.mock('@/lib/webPush', () => ({
+  notifyOwnerPush: (...args: unknown[]) => mockNotifyOwnerPush(...args),
+}));
+
+const mockFindActiveWaitlistEntry = jest.fn();
+const mockInsertWaitlistEntry = jest.fn();
+const mockCancelWaitlistEntry = jest.fn();
+jest.mock('@/lib/waitlist', () => ({
+  findActiveWaitlistEntry: (...args: unknown[]) => mockFindActiveWaitlistEntry(...args),
+  insertWaitlistEntry: (...args: unknown[]) => mockInsertWaitlistEntry(...args),
+  cancelWaitlistEntry: (...args: unknown[]) => mockCancelWaitlistEntry(...args),
 }));
 
 import {
+  cancelWaitlistAction,
   confirmBookingAction,
   getDayAvailabilityAction,
   getMonthAvailabilityAction,
+  joinWaitlistAction,
 } from '@/app/account/prenota/actions';
 
 const BUSINESS = {
@@ -97,7 +102,7 @@ beforeEach(() => {
   mockVerifyClientSessionToken.mockResolvedValue({ phone: '393331234567' });
   mockGetBusiness.mockResolvedValue(BUSINESS);
   mockListServices.mockResolvedValue([SERVICE]);
-  mockGetAuthenticatedGoogleClient.mockResolvedValue({ client: 'fake-oauth-client' });
+  mockGetAuthenticatedCalendarForBusiness.mockResolvedValue('fake-calendar-client');
   mockHasActiveAppointmentOnDay.mockResolvedValue(false);
 });
 
@@ -123,42 +128,38 @@ describe('getDayAvailabilityAction', () => {
     const result = await getDayAvailabilityAction('svc-inesistente', '2026-08-13');
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockGetAuthenticatedGoogleClient).not.toHaveBeenCalled();
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
   });
 
-  it('chiama checkDayAvailability con il client autenticato, la data e il servizio risolto', async () => {
-    mockCheckDayAvailability.mockResolvedValue({ hasAvailability: true, freeSlots: ['2026-08-13T09:00:00.000Z'] });
+  it('chiama getDaySchedule con il client autenticato, la data e il servizio risolto, derivando i soli slot liberi', async () => {
+    mockGetDaySchedule.mockResolvedValue([
+      { time: '2026-08-13T09:00:00.000Z', available: true },
+      { time: '2026-08-13T09:30:00.000Z', available: false },
+    ]);
 
     const result = await getDayAvailabilityAction('svc-1', '2026-08-13');
 
-    expect(mockGetAuthenticatedGoogleClient).toHaveBeenCalledWith({
-      accessToken: BUSINESS.googleAccessToken,
-      expiresAt: BUSINESS.googleAccessTokenExpiresAt,
-    });
-    expect(mockCheckDayAvailability).toHaveBeenCalledWith(
-      'fake-calendar-client',
-      '2026-08-13',
-      SERVICE,
-      BUSINESS,
-      Number.POSITIVE_INFINITY
-    );
+    expect(mockGetAuthenticatedCalendarForBusiness).toHaveBeenCalledWith(BUSINESS);
+    expect(mockGetDaySchedule).toHaveBeenCalledWith('fake-calendar-client', '2026-08-13', SERVICE, BUSINESS);
     expect(result).toEqual({
       success: true,
       hasAvailability: true,
       freeSlots: ['2026-08-13T09:00:00.000Z'],
+      slots: [
+        { time: '2026-08-13T09:00:00.000Z', available: true },
+        { time: '2026-08-13T09:30:00.000Z', available: false },
+      ],
     });
   });
 
-  it('persiste in businesses il token OAuth quando avviene un vero refresh', async () => {
-    mockGetAuthenticatedGoogleClient.mockResolvedValue({
-      client: 'fake-oauth-client',
-      refreshedToken: { accessToken: 'nuovo-token', expiresAt: '2026-08-13T00:00:00.000Z' },
-    });
-    mockCheckDayAvailability.mockResolvedValue({ hasAvailability: false, freeSlots: [] });
+  it('hasAvailability e false se nessuno slot della griglia e libero', async () => {
+    mockGetDaySchedule.mockResolvedValue([{ time: '2026-08-13T09:00:00.000Z', available: false }]);
 
-    await getDayAvailabilityAction('svc-1', '2026-08-13');
+    const result = await getDayAvailabilityAction('svc-1', '2026-08-13');
 
-    expect(mockUpdateGoogleTokenCache).toHaveBeenCalledWith('biz-1', 'nuovo-token', '2026-08-13T00:00:00.000Z');
+    expect(result).toEqual(
+      expect.objectContaining({ success: true, hasAvailability: false, freeSlots: [] })
+    );
   });
 });
 
@@ -184,7 +185,7 @@ describe('getMonthAvailabilityAction', () => {
     const result = await getMonthAvailabilityAction('svc-inesistente', '2026-08', '2026-08-13');
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockGetAuthenticatedGoogleClient).not.toHaveBeenCalled();
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
   });
 
   it('chiama checkMonthAvailability con il client autenticato, il mese e il servizio risolto, e converte il Set in array', async () => {
@@ -205,17 +206,6 @@ describe('getMonthAvailabilityAction', () => {
     });
   });
 
-  it('persiste in businesses il token OAuth quando avviene un vero refresh', async () => {
-    mockGetAuthenticatedGoogleClient.mockResolvedValue({
-      client: 'fake-oauth-client',
-      refreshedToken: { accessToken: 'nuovo-token', expiresAt: '2026-08-13T00:00:00.000Z' },
-    });
-    mockCheckMonthAvailability.mockResolvedValue(new Set());
-
-    await getMonthAvailabilityAction('svc-1', '2026-08', '2026-08-13');
-
-    expect(mockUpdateGoogleTokenCache).toHaveBeenCalledWith('biz-1', 'nuovo-token', '2026-08-13T00:00:00.000Z');
-  });
 });
 
 describe('confirmBookingAction', () => {
@@ -232,7 +222,7 @@ describe('confirmBookingAction', () => {
     const result = await confirmBookingAction('svc-inesistente', FAR_FUTURE_START);
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockGetAuthenticatedGoogleClient).not.toHaveBeenCalled();
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
   });
 
   it('rifiuta uno slot con preavviso insufficiente senza scrivere nulla', async () => {
@@ -241,7 +231,7 @@ describe('confirmBookingAction', () => {
     const result = await confirmBookingAction('svc-1', tooSoon);
 
     expect(result).toEqual({ success: false, error: expect.stringContaining('preavviso') });
-    expect(mockGetAuthenticatedGoogleClient).not.toHaveBeenCalled();
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
   });
 
   it('bug da prevenire: uno slot appena occupato viene rifiutato invece di scrivere comunque (stessa prevenzione doppie prenotazioni del motore)', async () => {
@@ -259,7 +249,7 @@ describe('confirmBookingAction', () => {
     const result = await confirmBookingAction('svc-1', FAR_FUTURE_START);
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockGetAuthenticatedGoogleClient).not.toHaveBeenCalled();
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
     expect(mockCheckAvailability).not.toHaveBeenCalled();
     expect(mockBookAppointment).not.toHaveBeenCalled();
   });
@@ -297,9 +287,10 @@ describe('confirmBookingAction', () => {
       serviceName: 'Taglio',
       startTime: FAR_FUTURE_START,
     });
-    expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
-    const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
-    expect(ownerMessage).not.toMatch(/attenzione/i);
+    expect(mockNotifyOwnerPush).toHaveBeenCalledTimes(1);
+    const [businessId, ownerMessage] = mockNotifyOwnerPush.mock.calls[0];
+    expect(businessId).toBe('biz-1');
+    expect(ownerMessage.title).not.toMatch(/attenzione/i);
     expect(result).toEqual({ success: true, service: 'Taglio', dateTime: expect.any(String) });
   });
 
@@ -328,7 +319,7 @@ describe('confirmBookingAction', () => {
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
     expect(mockInsertAppointment).not.toHaveBeenCalled();
-    expect(mockNotifyOwner).not.toHaveBeenCalled();
+    expect(mockNotifyOwnerPush).not.toHaveBeenCalled();
   });
 
   it('avvisa il professionista con un messaggio distinto (ATTENZIONE) se il calendario riesce ma il salvataggio fallisce, pur restituendo successo al cliente', async () => {
@@ -340,9 +331,125 @@ describe('confirmBookingAction', () => {
     const result = await confirmBookingAction('svc-1', FAR_FUTURE_START);
 
     expect(result.success).toBe(true);
-    expect(mockNotifyOwner).toHaveBeenCalledTimes(1);
-    const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
-    expect(ownerMessage).toMatch(/attenzione/i);
-    expect(ownerMessage).toMatch(/non salvato nel sistema/i);
+    expect(mockNotifyOwnerPush).toHaveBeenCalledTimes(1);
+    const [, ownerMessage] = mockNotifyOwnerPush.mock.calls[0];
+    expect(ownerMessage.title).toMatch(/attenzione/i);
+    expect(ownerMessage.body).toMatch(/non salvato nel sistema/i);
+  });
+});
+
+describe('joinWaitlistAction', () => {
+  beforeEach(() => {
+    mockFindActiveWaitlistEntry.mockResolvedValue(null);
+    mockInsertWaitlistEntry.mockResolvedValue(true);
+  });
+
+  it('rifiuta senza una sessione cliente valida, senza toccare il calendario', async () => {
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGetBusiness).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta un servizio non trovato senza chiamare il calendario', async () => {
+    const result = await joinWaitlistAction('svc-inesistente', FAR_FUTURE_START);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta uno slot con preavviso insufficiente senza interrogare il calendario', async () => {
+    const tooSoon = new Date(Date.now() + 2 * 3_600_000).toISOString();
+
+    const result = await joinWaitlistAction('svc-1', tooSoon);
+
+    expect(result).toEqual({ success: false, error: expect.stringContaining('preavviso') });
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
+  });
+
+  it('bug da prevenire: se lo slot risulta libero alla riverifica, rifiuta la coda e invita a prenotare subito', async () => {
+    mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
+
+    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
+
+    expect(result).toEqual({ success: false, error: expect.stringContaining('liberato') });
+    expect(mockInsertWaitlistEntry).not.toHaveBeenCalled();
+  });
+
+  it('salva la richiesta in lista d-attesa quando lo slot e davvero occupato', async () => {
+    mockCheckAvailability.mockResolvedValue({ available: false, busy: [] });
+    mockGetClientName.mockResolvedValue('Mario Rossi');
+
+    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
+
+    expect(result).toEqual({ success: true });
+    expect(mockInsertWaitlistEntry).toHaveBeenCalledWith({
+      businessId: 'biz-1',
+      phoneNumber: '393331234567',
+      clientName: 'Mario Rossi',
+      serviceId: 'svc-1',
+      serviceName: 'Taglio',
+      durationMinutes: 30,
+      startTime: FAR_FUTURE_START,
+    });
+  });
+
+  it('e idempotente: una richiesta gia attiva per la stessa esatta combinazione non ne crea una seconda', async () => {
+    mockCheckAvailability.mockResolvedValue({ available: false, busy: [] });
+    mockFindActiveWaitlistEntry.mockResolvedValue({
+      id: 'wl-1',
+      phoneNumber: '393331234567',
+      clientName: 'Mario Rossi',
+      serviceId: 'svc-1',
+      serviceName: 'Taglio',
+      durationMinutes: 30,
+      startTime: FAR_FUTURE_START,
+      status: 'active',
+      createdAt: '2026-07-20T08:00:00.000Z',
+    });
+
+    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
+
+    expect(result).toEqual({ success: true });
+    expect(mockInsertWaitlistEntry).not.toHaveBeenCalled();
+  });
+
+  it('restituisce un errore onesto se il salvataggio fallisce', async () => {
+    mockCheckAvailability.mockResolvedValue({ available: false, busy: [] });
+    mockInsertWaitlistEntry.mockResolvedValue(false);
+
+    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+});
+
+describe('cancelWaitlistAction', () => {
+  it('rifiuta senza una sessione cliente valida', async () => {
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await cancelWaitlistAction('wl-1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockCancelWaitlistEntry).not.toHaveBeenCalled();
+  });
+
+  it('cancella passando id e numero di telefono della sessione, mai un numero passato dal client', async () => {
+    mockCancelWaitlistEntry.mockResolvedValue(true);
+
+    const result = await cancelWaitlistAction('wl-1');
+
+    expect(result).toEqual({ success: true });
+    expect(mockCancelWaitlistEntry).toHaveBeenCalledWith('wl-1', '393331234567');
+  });
+
+  it('restituisce un errore onesto se la cancellazione fallisce', async () => {
+    mockCancelWaitlistEntry.mockResolvedValue(false);
+
+    const result = await cancelWaitlistAction('wl-1');
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
   });
 });

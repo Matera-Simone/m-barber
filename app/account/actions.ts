@@ -10,8 +10,8 @@ import {
   deleteAppointmentsForPhone,
   findActiveAppointments,
 } from '@/lib/appointments';
-import { getBusiness, updateGoogleTokenCache, type BusinessRecord } from '@/lib/businesses';
-import { buildCalendarClient, cancelAppointment, hasEnoughNotice } from '@/lib/calendar';
+import { getAuthenticatedCalendarForBusiness, getBusiness } from '@/lib/businesses';
+import { cancelAppointment, hasEnoughNotice } from '@/lib/calendar';
 import {
   completePasswordReset,
   deleteClient,
@@ -28,7 +28,6 @@ import {
 } from '@/lib/clientSession';
 import { formatLocalDateTime } from '@/lib/dateFormat';
 import { sendPasswordResetEmail } from '@/lib/email';
-import { getAuthenticatedGoogleClient } from '@/lib/googleAuth';
 import { parsePushSubscriptionJson, removeSubscription, saveSubscription } from '@/lib/pushSubscriptions';
 import {
   clientAuthFormSchema,
@@ -37,6 +36,7 @@ import {
   clientPasswordResetRequestSchema,
   clientRegisterFormSchema,
 } from '@/lib/schemas';
+import { deleteWaitlistEntriesForPhone } from '@/lib/waitlist';
 import { notifyOwnerPush } from '@/lib/webPush';
 
 const SESSION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 giorni
@@ -174,17 +174,6 @@ export async function updateClientEmailAction(input: unknown): Promise<ActionRes
   return { success: true };
 }
 
-async function loadAuthenticatedCalendar(business: BusinessRecord) {
-  const { client, refreshedToken } = await getAuthenticatedGoogleClient({
-    accessToken: business.googleAccessToken,
-    expiresAt: business.googleAccessTokenExpiresAt,
-  });
-  if (refreshedToken) {
-    await updateGoogleTokenCache(business.id, refreshedToken.accessToken, refreshedToken.expiresAt);
-  }
-  return buildCalendarClient(client);
-}
-
 /**
  * Cancellazione vera, non solo un ripensamento di bookkeeping (quella e'
  * l'azione admin separata su RecentAppointments, che non tocca Calendar):
@@ -224,7 +213,7 @@ export async function cancelClientAppointmentAction(appointmentId: string): Prom
     };
   }
 
-  const calendar = await loadAuthenticatedCalendar(business);
+  const calendar = await getAuthenticatedCalendarForBusiness(business);
   const outcome = await cancelAppointment(calendar, appointment.calendarEventId);
   if (!outcome.success) {
     return { success: false, error: 'Non sono riuscito a cancellare, riprova.' };
@@ -301,7 +290,7 @@ export async function deleteClientAccountAction(): Promise<ActionResult> {
   const activeAppointments = await findActiveAppointments(phone);
 
   if (activeAppointments.length > 0) {
-    const calendar = await loadAuthenticatedCalendar(business);
+    const calendar = await getAuthenticatedCalendarForBusiness(business);
     for (const appointment of activeAppointments) {
       const outcome = await cancelAppointment(calendar, appointment.calendarEventId);
       if (!outcome.success) {
@@ -323,12 +312,13 @@ export async function deleteClientAccountAction(): Promise<ActionResult> {
     }
   }
 
-  const [eventsDeleted, appointmentsDeleted, conversationDeleted] = await Promise.all([
+  const [eventsDeleted, appointmentsDeleted, conversationDeleted, waitlistDeleted] = await Promise.all([
     deleteAppointmentEventsForPhone(phone),
     deleteAppointmentsForPhone(phone),
     deleteConversationSession(phone),
+    deleteWaitlistEntriesForPhone(phone),
   ]);
-  if (!eventsDeleted || !appointmentsDeleted || !conversationDeleted) {
+  if (!eventsDeleted || !appointmentsDeleted || !conversationDeleted || !waitlistDeleted) {
     return { success: false, error: 'Non sono riuscito a eliminare tutti i dati collegati. Riprova.' };
   }
 

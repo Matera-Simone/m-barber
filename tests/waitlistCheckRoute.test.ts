@@ -102,7 +102,14 @@ describe('POST /api/cron/waitlist-check', () => {
     );
     expect(mockNotifyClientPush).toHaveBeenCalledWith(
       '391234567890',
-      expect.objectContaining({ title: expect.any(String), body: expect.stringContaining('Taglio') })
+      expect.objectContaining({
+        title: expect.any(String),
+        body: expect.stringContaining('Taglio'),
+        // Giorno e orario nel link: BookingFlow apre gia' su questo slot
+        // preciso e lo seleziona da solo se ancora libero (vedi il
+        // commento nel route handler).
+        url: `/account/prenota?servizio=svc-1&giorno=2026-08-28&orario=${encodeURIComponent(ENTRY.startTime)}`,
+      })
     );
     expect(mockMarkWaitlistEntryNotified).toHaveBeenCalledWith('wl-1');
     expect(await res.json()).toEqual({ total: 1, notified: 1, failed: 0 });

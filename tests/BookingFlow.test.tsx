@@ -473,6 +473,73 @@ describe('BookingFlow — lista d-attesa su uno slot occupato', () => {
   });
 });
 
+describe('BookingFlow — deep link da notifica "si e liberato un posto" (initialTargetDayKey/initialTargetTime)', () => {
+  const TARGET_DAY_KEY = '2026-08-20';
+  const TARGET_TIME = '2026-08-20T09:00:00.000Z'; // 11:00 locale (Europe/Rome, CEST +2)
+
+  it('apre direttamente sul giorno indicato dal link, non su initialDayKey ("oggi")', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: true,
+      slots: [{ time: TARGET_TIME, available: false }],
+    });
+
+    render(
+      <BookingFlow
+        {...DEFAULT_PROPS}
+        initialServiceId="svc-taglio"
+        initialTargetDayKey={TARGET_DAY_KEY}
+        initialTargetTime={TARGET_TIME}
+      />
+    );
+
+    await waitFor(() =>
+      expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', TARGET_DAY_KEY)
+    );
+    expect(screen.getByText('Giovedì 20 agosto')).toBeInTheDocument();
+  });
+
+  it('se lo slot richiesto e ancora libero, salta automaticamente alla schermata di conferma', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: true,
+      slots: [{ time: TARGET_TIME, available: true }],
+    });
+
+    render(
+      <BookingFlow
+        {...DEFAULT_PROPS}
+        initialServiceId="svc-taglio"
+        initialTargetDayKey={TARGET_DAY_KEY}
+        initialTargetTime={TARGET_TIME}
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Conferma appuntamento' })).toBeInTheDocument();
+    expect(screen.getByText('11:00')).toBeInTheDocument();
+  });
+
+  it('se lo slot richiesto non e piu libero, resta sulla schermata del giorno con la griglia vera (nessun salto)', async () => {
+    mockGetDayAvailabilityAction.mockResolvedValue({
+      success: true,
+      hasAvailability: false,
+      slots: [{ time: TARGET_TIME, available: false }],
+    });
+
+    render(
+      <BookingFlow
+        {...DEFAULT_PROPS}
+        initialServiceId="svc-taglio"
+        initialTargetDayKey={TARGET_DAY_KEY}
+        initialTargetTime={TARGET_TIME}
+      />
+    );
+
+    await screen.findByText('Avvisami');
+    expect(screen.queryByRole('heading', { name: 'Conferma appuntamento' })).not.toBeInTheDocument();
+  });
+});
+
 describe('BookingFlow — schermata 3 (conferma) e successo', () => {
   async function goToConfirmScreen(user: ReturnType<typeof userEvent.setup>) {
     render(<BookingFlow {...DEFAULT_PROPS} />);

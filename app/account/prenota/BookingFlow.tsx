@@ -2,7 +2,7 @@
 
 import { Bell, BellRing, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
 import type { DaySlot } from '@/lib/calendar';
 import { addMonths, buildMonthGrid, isoWeekdayOf, monthKeyOf } from '@/lib/calendarGrid';
@@ -37,6 +37,15 @@ interface BookingFlowProps {
   // "day" invece di "service". Stesso BookingFlow, stessa logica di
   // prenotazione: cambia solo lo stato iniziale.
   initialServiceId?: string | null;
+  // Giorno/istante da preselezionare quando il cliente arriva dal link di
+  // una notifica "si e' liberato un posto" (lista d'attesa) — gia'
+  // validati dal chiamante (coerenza reciproca, non nel passato). Se
+  // presenti, il giorno mostrato all'apertura e' questo invece di
+  // initialDayKey ("oggi"), e lo slot viene selezionato da solo — saltando
+  // dritti alla conferma — se risulta ancora libero al caricamento della
+  // vera disponibilita' del giorno.
+  initialTargetDayKey?: string | null;
+  initialTargetTime?: string | null;
 }
 
 type Step = 'service' | 'day' | 'confirm' | 'success';
@@ -118,17 +127,25 @@ export default function BookingFlow({
   closedWeekdays,
   initialDayKey,
   initialServiceId = null,
+  initialTargetDayKey = null,
+  initialTargetTime = null,
 }: BookingFlowProps) {
   const [step, setStep] = useState<Step>(initialServiceId ? 'day' : 'service');
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(initialServiceId);
-  const [dayKey, setDayKey] = useState(initialDayKey);
+  const [dayKey, setDayKey] = useState(initialTargetDayKey ?? initialDayKey);
   // Mese mostrato dal calendario: separato da dayKey apposta — sfogliare i
   // mesi con le frecce non deve cambiare il giorno gia' selezionato (ne'
   // gli orari mostrati sotto), solo la griglia visibile, esattamente come
   // un qualunque selettore di data. Cambia insieme a dayKey solo quando
   // l'utente tocca davvero un giorno, e si resetta con lui rientrando da
   // "service" (vedi goToDayScreen).
-  const [viewedMonthKey, setViewedMonthKey] = useState(monthKeyOf(initialDayKey));
+  const [viewedMonthKey, setViewedMonthKey] = useState(monthKeyOf(initialTargetDayKey ?? initialDayKey));
+  // Consumato una sola volta, al primo caricamento riuscito degli slot di
+  // initialTargetDayKey: dopo, anche se il cliente naviga altrove e torna
+  // su questo stesso giorno, un ricaricamento della griglia non deve piu'
+  // saltare automaticamente alla conferma — solo il link diretto della
+  // notifica lo fa.
+  const targetTimeConsumedRef = useRef(false);
   const [slotsState, setSlotsState] = useState<SlotsState>({ status: 'loading' });
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -184,6 +201,23 @@ export default function BookingFlow({
       setSlotsState({ status: 'loaded', slots: result.slots });
       if (!result.hasAvailability) {
         setEmptyDayKeys((prev) => new Set(prev).add(`${selectedServiceId}:${dayKey}`));
+      }
+
+      // Arrivo dal link di una notifica "si e' liberato un posto": se lo
+      // slot richiesto risulta ancora libero adesso, saltiamo dritti alla
+      // conferma invece di lasciare il cliente a ritrovarlo a mano mentre
+      // qualcun altro potrebbe prenotarlo per primo. Una tantum (vedi il
+      // ref sopra) — se non e' piu' libero, restiamo semplicemente su
+      // questa schermata con la griglia vera, "Avvisami" incluso.
+      if (!targetTimeConsumedRef.current) {
+        targetTimeConsumedRef.current = true;
+        if (
+          initialTargetTime &&
+          dayKey === initialTargetDayKey &&
+          result.slots.some((s) => s.time === initialTargetTime && s.available)
+        ) {
+          selectSlot(initialTargetTime);
+        }
       }
     });
 

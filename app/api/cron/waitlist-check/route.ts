@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedCalendarForBusiness, getBusiness } from '@/lib/businesses';
 import { addMinutesIso, checkAvailability } from '@/lib/calendar';
-import { formatOwnerDateTime } from '@/lib/dateFormat';
+import { formatOwnerDateTime, toDayKey } from '@/lib/dateFormat';
 import { findActiveWaitlistEntriesForBusiness, markWaitlistEntryNotified } from '@/lib/waitlist';
 import { notifyClientPush } from '@/lib/webPush';
 
@@ -59,10 +59,18 @@ export async function POST(req: NextRequest) {
       const { available } = await checkAvailability(calendar, entry.startTime, end);
       if (!available) continue;
 
+      // Giorno/orario nel link: BookingFlow (app/account/prenota) apre
+      // gia' su questo giorno preciso e seleziona da solo lo slot se
+      // risulta ancora libero al tocco — un tap in meno proprio nel
+      // momento in cui contano di piu' i secondi (vedi il "prenota subito"
+      // nel testo).
+      const dayKey = toDayKey(new Date(entry.startTime), business.timezone);
+      const url = `/account/prenota?servizio=${encodeURIComponent(entry.serviceId)}&giorno=${dayKey}&orario=${encodeURIComponent(entry.startTime)}`;
+
       await notifyClientPush(entry.phoneNumber, {
         title: 'Si è liberato un posto!',
         body: `${entry.serviceName} alle ${formatOwnerDateTime(entry.startTime, business.timezone)}: prenota subito prima che se lo prenda qualcun altro.`,
-        url: '/account/prenota',
+        url,
       });
       await markWaitlistEntryNotified(entry.id);
       notified += 1;

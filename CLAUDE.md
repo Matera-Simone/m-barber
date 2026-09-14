@@ -547,46 +547,62 @@ cancellazione/eliminazione), aggiunta accanto a `notifyOwner` in
 `lib/ai.ts` (lasciata intatta li', nel caso WhatsApp venga riattivato in
 futuro — vedi "Debiti noti" per la scelta di non rimuoverla).
 
-Seconda funzionalita' di questo ciclo: **lista d'attesa** per uno slot
-gia' occupato. Nella schermata "Giorno e ora" di `/account/prenota`
-(`BookingFlow.tsx`), il cliente ora vede l'intera griglia oraria del
-giorno — non solo gli slot liberi come prima — e puo' toccare "Avvisami"
-su un orario occupato per essere notificato se si libera. Nuova tabella
-`waitlist_entries` (`lib/waitlist.ts`): business/telefono/servizio/orario
-esatto richiesto, stato `active`/`notified`. `getDaySchedule` (nuova
-funzione in `lib/calendar.ts`, affiancata a `checkDayAvailability` senza
-toccarla: riusa la stessa generazione di griglia — candidati di slot
-estratti in `generateSlotCandidates`, condivisa tra le due — ma restituisce
-OGNI slot con il proprio esito invece dei soli liberi tagliati a un tetto).
+Seconda funzionalita' di questo ciclo, **superata e sostituita nello
+stesso ciclo** (vedi sotto il motivo): una prima versione lasciava il
+cliente scegliere uno slot occupato specifico e mettersi "in coda" solo
+per quello (tabella `waitlist_entries`, bottone "Avvisami" sulla griglia
+oraria completa in `BookingFlow.tsx`, sezione "Lista d'attesa" nella Home
+cliente). Su richiesta esplicita del professionista, rimossa del tutto:
+non deve essere una scelta del singolo cliente per un singolo slot, ma un
+avviso automatico a chiunque abbia le notifiche attive, per qualunque
+slot si liberi, da qualunque flusso. `BookingFlow.tsx` e' quindi tornato a
+mostrare solo gli slot liberi (mai quelli occupati) e il calendario
+mensile disabilita di nuovo i giorni pieni, esattamente come prima di
+questo ciclo — nessuna delle due modifiche aveva piu' senso senza la coda
+personale che le aveva motivate.
 
-Il rilevamento di "si e' liberato" non puo' agganciarsi alle sole
-cancellazioni fatte dentro l'app: il professionista puo' cancellare
-direttamente su Google Calendar (lo stesso punto cieco gia' documentato
-sopra per "ATTENZIONE"), quindi l'unico modo affidabile e' un controllo
-periodico reale contro Calendar. Nuovo cron `app/api/cron/waitlist-check`,
-stesso meccanismo di `appointment-hour-reminder` (pg_cron + pg_net di
-Supabase ogni ~10 minuti, non Vercel Cron — il piano Hobby non permette
-crons piu' frequenti di uno al giorno): per ogni richiesta attiva, un vero
-controllo `checkAvailability` (un controllo per richiesta, non raggruppato
-per giorno — con i volumi di un salone l'ottimizzazione non sembrava
-valere la complessita' in piu', da rivedere se il numero di richieste
-attive dovesse crescere); se libero, `notifyClientPush` al cliente +
-richiesta segnata `notified`. Avviso una tantum, non un monitoraggio
-continuo: se un altro cliente prenota quello slot prima che questo
-confermi, lo scopre provando a prenotare — `confirmBookingAction` riverifica
-gia' la disponibilita' reale un istante prima di scrivere (stessa rete di
-sicurezza gia' esistente, nessuna logica di "coda equa" fra piu' clienti
-aggiunta apposta).
+Quello che resta, **notifica broadcast "si e' liberato un posto"**:
+quando uno slot si libera — cancellazione o spostamento fatto dal cliente
+(via app o via chat AI) o dal professionista direttamente su Google
+Calendar (lo stesso punto cieco gia' documentato sopra per "ATTENZIONE")
+— tutti i clienti con le notifiche push attive lo ricevono, non solo chi
+lo stava aspettando. `broadcastFreedSlot` (`lib/webPush.ts`) e' il punto
+unico: verifica il preavviso minimo del salone (un posto liberato a due
+minuti dall'inizio non e' realisticamente prenotabile, l'avviso sarebbe
+solo rumore), poi manda il push a `listSubscriptionsForAllClientsOfBusiness`
+(`lib/pushSubscriptions.ts`, tutte le iscrizioni con un numero di telefono
+valorizzato, filtrate per `business_id` — stesso principio di sicurezza
+gia' applicato a `listSubscriptionsForBusiness`, per non ripetere la fuga
+di dati gia' corretta in passato). Il link della notifica porta a
+`/account/prenota?giorno=<dayKey>`: solo il giorno, non un servizio o un
+orario precisi — la notifica e' generica, non sappiamo quale servizio il
+cliente vorra' ne' se lo slot esatto sia ancora libero al tocco, quindi
+lascia scegliere servizio e orario dalla vera disponibilita' del giorno
+(validato da `PrenotaPage` come gia' faceva per `?servizio`: formato,
+non nel passato, altrimenti ignorato — mai un flusso rotto).
 
-Sezione "Lista d'attesa" nella Home cliente (`app/account/page.tsx`):
-elenco delle richieste visibili (attive e notificate, mai quelle scadute),
-con pulsante di annullamento (`WaitlistCancelButton.tsx`, nessun passo di
-conferma intermedio a differenza della cancellazione di un appuntamento
-vero — qui non si sta disdicendo nulla di gia' confermato) o un link
-diretto "Prenota ora" quando lo stato e' `notified`. Le richieste del
-cliente vengono cancellate anche alla cancellazione account
-(`deleteWaitlistEntriesForPhone`, stesso principio di
-`deleteAppointmentsForPhone`).
+Chiamata direttamente, non tramite coda, in ogni punto dove il codice
+stesso libera davvero uno slot: `cancelClientAppointmentAction` e il
+ciclo di cancellazione in `deleteClientAccountAction`
+(`app/account/actions.ts`), `cancel_appointment` e `reschedule_appointment`
+(`lib/ai.ts`, per lo spostamento sul VECCHIO orario, quello liberato — il
+nuovo e' appena stato occupato). Questi coprono tutto cio' che passa dal
+nostro codice, ma non un professionista che cancella o sposta un
+appuntamento direttamente su Calendar, che nessuna di queste chiamate
+puo' vedere. Per quello resta un controllo periodico reale: il cron
+`app/api/cron/waitlist-check` (nome della cartella rimasto tale e quale
+— non piu' accurato, ma cambiarlo avrebbe richiesto un terzo giro di
+riconfigurazione manuale del job pg_cron su Supabase, solo per
+un'etichetta) scorre ora gli appuntamenti davvero confermati
+(`listConfirmedAppointments`) invece di una coda di richieste: per
+ognuno ancora "confermato" da noi ma libero su Calendar, lo allinea alla
+realta' (`cancelAppointmentRecord` + un evento `logAppointmentEvent` con
+`actor: 'admin'`, correggendo cosi' anche il disallineamento, non solo
+segnalandolo) e manda il broadcast. Stesso meccanismo pg_cron + pg_net di
+`appointment-hour-reminder` (ogni ~10 minuti, non Vercel Cron — il piano
+Hobby non permette crons piu' frequenti di uno al giorno); un controllo
+Calendar per appuntamento, non raggruppato per giorno — con i volumi di
+un salone l'ottimizzazione non sembrava valere la complessita' in piu'.
 
 Estratta in questo stesso ciclo `getAuthenticatedCalendarForBusiness`
 (`lib/businesses.ts`): prima duplicata identica in
@@ -594,16 +610,6 @@ Estratta in questo stesso ciclo `getAuthenticatedCalendarForBusiness`
 del client Calendar autenticato + persistenza della cache del token in
 caso di refresh), ora un solo posto — il nuovo cron ne aveva bisogno una
 terza volta, occasione per consolidarla invece di copiarla ancora.
-
-**Debito noto**: `joinWaitlistAction` non controlla se il cliente ha gia'
-un appuntamento attivo lo stesso giorno (regola che invece
-`confirmBookingAction`/il motore AI applicano alla prenotazione vera) —
-nel caso raro in cui lo slot richiesto si liberi, la notifica push arriva
-comunque, ma il tentativo di prenotarla verrebbe poi onestamente rifiutato
-da `confirmBookingAction` per lo stesso motivo. Non e' un fallimento
-silenzioso (il cliente vede comunque il rifiuto reale al momento di
-prenotare), solo una notifica potenzialmente inutile in un caso limite —
-da rivedere se si rivela un problema pratico.
 
 ## Prossimi anelli, in ordine
 

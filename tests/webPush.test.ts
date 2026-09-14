@@ -7,14 +7,18 @@ jest.mock('web-push', () => ({
 
 const mockListSubscriptionsForBusiness = jest.fn();
 const mockListSubscriptionsForPhone = jest.fn();
+const mockListSubscriptionsForAllClientsOfBusiness = jest.fn();
 const mockRemoveSubscription = jest.fn();
 jest.mock('@/lib/pushSubscriptions', () => ({
   listSubscriptionsForBusiness: (...args: unknown[]) => mockListSubscriptionsForBusiness(...args),
   listSubscriptionsForPhone: (...args: unknown[]) => mockListSubscriptionsForPhone(...args),
+  listSubscriptionsForAllClientsOfBusiness: (...args: unknown[]) =>
+    mockListSubscriptionsForAllClientsOfBusiness(...args),
   removeSubscription: (...args: unknown[]) => mockRemoveSubscription(...args),
 }));
 
-import { notifyClientPush, notifyOwnerPush } from '@/lib/webPush';
+import { toDayKey } from '@/lib/dateFormat';
+import { broadcastFreedSlot, notifyClientPush, notifyOwnerPush } from '@/lib/webPush';
 
 const SUBSCRIPTION = { endpoint: 'https://push.example.com/abc', p256dh: 'p', auth: 'a' };
 const MESSAGE = { title: 'Prenotazione cancellata', body: 'Mario Rossi, Taglio, 14:00' };
@@ -129,5 +133,46 @@ describe('notifyClientPush', () => {
     await notifyClientPush('393664571614', MESSAGE);
 
     expect(mockRemoveSubscription).toHaveBeenCalledWith(SUBSCRIPTION.endpoint);
+  });
+});
+
+describe('broadcastFreedSlot', () => {
+  const BUSINESS = { id: 'biz-1', timezone: 'Europe/Rome', minNoticeHours: 5 };
+
+  it('non invia nulla ne interroga le iscrizioni se il preavviso minimo non e piu rispettato', async () => {
+    const tooSoon = new Date(Date.now() + 2 * 3_600_000).toISOString();
+
+    await broadcastFreedSlot(BUSINESS, { serviceName: 'Taglio', startTime: tooSoon });
+
+    expect(mockListSubscriptionsForAllClientsOfBusiness).not.toHaveBeenCalled();
+    expect(mockSendNotification).not.toHaveBeenCalled();
+  });
+
+  it('non invia nulla se nessun cliente ha le notifiche attive', async () => {
+    mockListSubscriptionsForAllClientsOfBusiness.mockResolvedValue([]);
+    const farEnough = new Date(Date.now() + 48 * 3_600_000).toISOString();
+
+    await broadcastFreedSlot(BUSINESS, { serviceName: 'Taglio', startTime: farEnough });
+
+    expect(mockSendNotification).not.toHaveBeenCalled();
+  });
+
+  it('avvisa ogni cliente con le notifiche attive, con un link al giorno liberato', async () => {
+    mockListSubscriptionsForAllClientsOfBusiness.mockResolvedValue([
+      SUBSCRIPTION,
+      { endpoint: 'https://push.example.com/def', p256dh: 'p2', auth: 'a2' },
+    ]);
+    mockSendNotification.mockResolvedValue(undefined);
+    const farEnough = new Date(Date.now() + 48 * 3_600_000).toISOString();
+
+    await broadcastFreedSlot(BUSINESS, { serviceName: 'Taglio', startTime: farEnough });
+
+    expect(mockListSubscriptionsForAllClientsOfBusiness).toHaveBeenCalledWith('biz-1');
+    expect(mockSendNotification).toHaveBeenCalledTimes(2);
+    const [, payload] = mockSendNotification.mock.calls[0];
+    const sent = JSON.parse(payload);
+    expect(sent.title).toMatch(/liberato/i);
+    expect(sent.body).toContain('Taglio');
+    expect(sent.url).toBe(`/account/prenota?giorno=${toDayKey(new Date(farEnough), BUSINESS.timezone)}`);
   });
 });

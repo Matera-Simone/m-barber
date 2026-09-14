@@ -94,13 +94,16 @@ jest.mock('@/lib/whatsapp', () => {
 });
 
 jest.mock('@/lib/webPush', () => {
-  // notifyOwnerPush e' mockata allo stesso modo di notifyOwner sopra: il
-  // suo comportamento reale (invio web-push, rimozione iscrizioni scadute)
-  // ha i suoi test dedicati in tests/webPush.test.ts.
+  // notifyOwnerPush/broadcastFreedSlot sono mockate allo stesso modo di
+  // notifyOwner sopra: il loro comportamento reale (invio web-push,
+  // rimozione iscrizioni scadute, gate sul preavviso minimo) ha i suoi
+  // test dedicati in tests/webPush.test.ts.
   const mockNotifyOwnerPush = jest.fn();
+  const mockBroadcastFreedSlot = jest.fn();
   return {
     notifyOwnerPush: mockNotifyOwnerPush,
-    __mocks: { mockNotifyOwnerPush },
+    broadcastFreedSlot: mockBroadcastFreedSlot,
+    __mocks: { mockNotifyOwnerPush, mockBroadcastFreedSlot },
   };
 });
 
@@ -203,7 +206,7 @@ const {
   mockCheckDayAvailability,
 } = jest.requireMock('@/lib/calendar').__mocks;
 const { mockNotifyOwner } = jest.requireMock('@/lib/whatsapp').__mocks;
-const { mockNotifyOwnerPush } = jest.requireMock('@/lib/webPush').__mocks;
+const { mockNotifyOwnerPush, mockBroadcastFreedSlot } = jest.requireMock('@/lib/webPush').__mocks;
 const { mockLogAppointmentEvent } = jest.requireMock('@/lib/appointmentEvents').__mocks;
 const { mockGetAuthenticatedGoogleClient } = jest.requireMock('@/lib/googleAuth').__mocks;
 const {
@@ -2299,6 +2302,12 @@ describe('askReceptionist', () => {
       const [, ownerMessage] = mockNotifyOwner.mock.calls[0];
       expect(ownerMessage).toContain('16:00 del 03-08-2026');
       expect(ownerMessage).not.toContain(newStart);
+      // Broadcast a tutti i clienti con le notifiche attive: sul VECCHIO
+      // orario (quello liberato), mai su quello nuovo (appena occupato).
+      expect(mockBroadcastFreedSlot).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerPhoneNumber: '+390000000000' }),
+        { serviceName: 'Taglio', startTime: originalAppointment.start_time }
+      );
       expect(result.bookingConfirmed).toEqual({
         service: 'Taglio',
         dateTime: expect.any(String),
@@ -2732,6 +2741,11 @@ describe('askReceptionist', () => {
         serviceName: appt.service_name,
         startTime: appt.start_time,
       });
+      // Broadcast a tutti i clienti con le notifiche attive.
+      expect(mockBroadcastFreedSlot).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerPhoneNumber: '+390000000000' }),
+        { serviceName: appt.service_name, startTime: appt.start_time }
+      );
     });
 
     it('avvisa il professionista con un messaggio distinto se il calendario riesce ma l-aggiornamento di appointments fallisce', async () => {

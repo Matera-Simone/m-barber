@@ -1,8 +1,13 @@
-const mockFindActiveWaitlistEntriesForBusiness = jest.fn();
-const mockMarkWaitlistEntryNotified = jest.fn();
-jest.mock('@/lib/waitlist', () => ({
-  findActiveWaitlistEntriesForBusiness: (...args: unknown[]) => mockFindActiveWaitlistEntriesForBusiness(...args),
-  markWaitlistEntryNotified: (...args: unknown[]) => mockMarkWaitlistEntryNotified(...args),
+const mockListConfirmedAppointments = jest.fn();
+const mockCancelAppointmentRecord = jest.fn();
+jest.mock('@/lib/appointments', () => ({
+  listConfirmedAppointments: (...args: unknown[]) => mockListConfirmedAppointments(...args),
+  cancelAppointmentRecord: (...args: unknown[]) => mockCancelAppointmentRecord(...args),
+}));
+
+const mockLogAppointmentEvent = jest.fn();
+jest.mock('@/lib/appointmentEvents', () => ({
+  logAppointmentEvent: (...args: unknown[]) => mockLogAppointmentEvent(...args),
 }));
 
 const mockGetBusiness = jest.fn();
@@ -13,17 +18,13 @@ jest.mock('@/lib/businesses', () => ({
 }));
 
 const mockCheckAvailability = jest.fn();
-jest.mock('@/lib/calendar', () => {
-  const { addMinutesIso } = jest.requireActual('@/lib/calendar');
-  return {
-    checkAvailability: (...args: unknown[]) => mockCheckAvailability(...args),
-    addMinutesIso,
-  };
-});
+jest.mock('@/lib/calendar', () => ({
+  checkAvailability: (...args: unknown[]) => mockCheckAvailability(...args),
+}));
 
-const mockNotifyClientPush = jest.fn();
+const mockBroadcastFreedSlot = jest.fn();
 jest.mock('@/lib/webPush', () => ({
-  notifyClientPush: (...args: unknown[]) => mockNotifyClientPush(...args),
+  broadcastFreedSlot: (...args: unknown[]) => mockBroadcastFreedSlot(...args),
 }));
 
 import { NextRequest } from 'next/server';
@@ -37,19 +38,21 @@ function makeRequest(authorization?: string): NextRequest {
   });
 }
 
-const ENTRY = {
-  id: 'wl-1',
-  phoneNumber: '391234567890',
-  clientName: 'Mario Rossi',
-  serviceId: 'svc-1',
-  serviceName: 'Taglio',
-  durationMinutes: 30,
-  startTime: '2026-08-28T10:00:00+02:00',
-  status: 'active' as const,
-  createdAt: '2026-08-20T08:00:00.000Z',
-};
+const BUSINESS = { id: 'biz-1', name: 'M-Barber', timezone: 'Europe/Rome' };
 
-describe('POST /api/cron/waitlist-check', () => {
+function appointment(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'appt-1',
+    serviceName: 'Taglio',
+    phoneNumber: '391234567890',
+    clientName: 'Mario Rossi',
+    startTime: new Date(Date.now() + 48 * 3_600_000).toISOString(),
+    endTime: new Date(Date.now() + 48.5 * 3_600_000).toISOString(),
+    ...overrides,
+  };
+}
+
+describe('POST /api/cron/waitlist-check (controllo slot liberati)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.CRON_SECRET = 'segreto-di-test';
@@ -73,67 +76,87 @@ describe('POST /api/cron/waitlist-check', () => {
     const res = await POST(makeRequest('Bearer segreto-di-test'));
 
     expect(res.status).toBe(500);
-    expect(mockFindActiveWaitlistEntriesForBusiness).not.toHaveBeenCalled();
+    expect(mockListConfirmedAppointments).not.toHaveBeenCalled();
   });
 
-  it('non costruisce nemmeno il client Calendar se non ci sono richieste attive', async () => {
-    mockGetBusiness.mockResolvedValue({ id: 'biz-1', name: 'M-Barber', timezone: 'Europe/Rome' });
-    mockFindActiveWaitlistEntriesForBusiness.mockResolvedValue([]);
+  it('non costruisce nemmeno il client Calendar se non ci sono appuntamenti confermati futuri', async () => {
+    mockGetBusiness.mockResolvedValue(BUSINESS);
+    mockListConfirmedAppointments.mockResolvedValue([]);
 
     const res = await POST(makeRequest('Bearer segreto-di-test'));
 
     expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ total: 0, notified: 0, failed: 0 });
+    expect(await res.json()).toEqual({ total: 0, freed: 0, failed: 0 });
   });
 
-  it('avvisa il cliente e segna la richiesta come notificata solo se lo slot risulta davvero libero', async () => {
-    mockGetBusiness.mockResolvedValue({ id: 'biz-1', name: 'M-Barber', timezone: 'Europe/Rome' });
-    mockFindActiveWaitlistEntriesForBusiness.mockResolvedValue([ENTRY]);
-    mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
-    mockNotifyClientPush.mockResolvedValue(undefined);
-    mockMarkWaitlistEntryNotified.mockResolvedValue(true);
+  it('ignora gli appuntamenti confermati gia passati', async () => {
+    mockGetBusiness.mockResolvedValue(BUSINESS);
+    mockListConfirmedAppointments.mockResolvedValue([
+      appointment({ startTime: new Date(Date.now() - 3_600_000).toISOString() }),
+    ]);
 
     const res = await POST(makeRequest('Bearer segreto-di-test'));
 
-    expect(mockCheckAvailability).toHaveBeenCalledWith(
-      'fake-calendar-client',
-      ENTRY.startTime,
-      expect.any(String)
-    );
-    expect(mockNotifyClientPush).toHaveBeenCalledWith(
-      '391234567890',
-      expect.objectContaining({ title: expect.any(String), body: expect.stringContaining('Taglio') })
-    );
-    expect(mockMarkWaitlistEntryNotified).toHaveBeenCalledWith('wl-1');
-    expect(await res.json()).toEqual({ total: 1, notified: 1, failed: 0 });
+    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
+    expect(await res.json()).toEqual({ total: 0, freed: 0, failed: 0 });
   });
 
-  it('non avvisa nessuno e non segna nulla se lo slot risulta ancora occupato', async () => {
-    mockGetBusiness.mockResolvedValue({ id: 'biz-1', name: 'M-Barber', timezone: 'Europe/Rome' });
-    mockFindActiveWaitlistEntriesForBusiness.mockResolvedValue([ENTRY]);
+  it('se lo slot risulta ancora occupato su Calendar, non tocca nulla e non avvisa nessuno', async () => {
+    mockGetBusiness.mockResolvedValue(BUSINESS);
+    mockListConfirmedAppointments.mockResolvedValue([appointment()]);
     mockCheckAvailability.mockResolvedValue({ available: false, busy: [{ start: 'x', end: 'y' }] });
 
     const res = await POST(makeRequest('Bearer segreto-di-test'));
 
-    expect(mockNotifyClientPush).not.toHaveBeenCalled();
-    expect(mockMarkWaitlistEntryNotified).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ total: 1, notified: 0, failed: 0 });
+    expect(mockCancelAppointmentRecord).not.toHaveBeenCalled();
+    expect(mockBroadcastFreedSlot).not.toHaveBeenCalled();
+    expect(await res.json()).toEqual({ total: 1, freed: 0, failed: 0 });
   });
 
-  it('un fallimento su una richiesta non blocca le altre', async () => {
-    mockGetBusiness.mockResolvedValue({ id: 'biz-1', name: 'M-Barber', timezone: 'Europe/Rome' });
-    const secondEntry = { ...ENTRY, id: 'wl-2', phoneNumber: '392222222222' };
-    mockFindActiveWaitlistEntriesForBusiness.mockResolvedValue([ENTRY, secondEntry]);
-    mockCheckAvailability
-      .mockResolvedValueOnce({ available: true, busy: [] })
-      .mockResolvedValueOnce({ available: true, busy: [] });
-    mockNotifyClientPush.mockRejectedValueOnce(new Error('push fallita')).mockResolvedValueOnce(undefined);
-    mockMarkWaitlistEntryNotified.mockResolvedValue(true);
+  it('bug reale corretto (il punto cieco documentato): uno slot ancora "confermato" da noi ma libero su Calendar viene allineato e trasmesso in broadcast', async () => {
+    mockGetBusiness.mockResolvedValue(BUSINESS);
+    const appt = appointment();
+    mockListConfirmedAppointments.mockResolvedValue([appt]);
+    mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
+    mockCancelAppointmentRecord.mockResolvedValue(true);
+    mockBroadcastFreedSlot.mockResolvedValue(undefined);
 
     const res = await POST(makeRequest('Bearer segreto-di-test'));
 
-    expect(mockMarkWaitlistEntryNotified).toHaveBeenCalledTimes(1);
-    expect(mockMarkWaitlistEntryNotified).toHaveBeenCalledWith('wl-2');
-    expect(await res.json()).toEqual({ total: 2, notified: 1, failed: 1 });
+    expect(mockCheckAvailability).toHaveBeenCalledWith('fake-calendar-client', appt.startTime, appt.endTime);
+    // Allineato alla realta': cancellato per davvero anche da noi, non
+    // lasciato "confermato" a vita.
+    expect(mockCancelAppointmentRecord).toHaveBeenCalledWith('appt-1');
+    expect(mockLogAppointmentEvent).toHaveBeenCalledWith({
+      businessId: 'biz-1',
+      eventType: 'cancelled',
+      actor: 'admin',
+      phoneNumber: '391234567890',
+      clientName: 'Mario Rossi',
+      serviceName: 'Taglio',
+      startTime: appt.startTime,
+    });
+    expect(mockBroadcastFreedSlot).toHaveBeenCalledWith(BUSINESS, {
+      serviceName: 'Taglio',
+      startTime: appt.startTime,
+    });
+    expect(await res.json()).toEqual({ total: 1, freed: 1, failed: 0 });
+  });
+
+  it('un fallimento su un appuntamento non blocca il controllo degli altri', async () => {
+    mockGetBusiness.mockResolvedValue(BUSINESS);
+    const first = appointment({ id: 'appt-1' });
+    const second = appointment({ id: 'appt-2', phoneNumber: '392222222222' });
+    mockListConfirmedAppointments.mockResolvedValue([first, second]);
+    mockCheckAvailability
+      .mockRejectedValueOnce(new Error('Calendar non raggiungibile'))
+      .mockResolvedValueOnce({ available: true, busy: [] });
+    mockCancelAppointmentRecord.mockResolvedValue(true);
+
+    const res = await POST(makeRequest('Bearer segreto-di-test'));
+
+    expect(mockCancelAppointmentRecord).toHaveBeenCalledTimes(1);
+    expect(mockCancelAppointmentRecord).toHaveBeenCalledWith('appt-2');
+    expect(await res.json()).toEqual({ total: 2, freed: 1, failed: 1 });
   });
 });

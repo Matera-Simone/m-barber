@@ -25,7 +25,7 @@ import { formatLocalDateTime, formatOwnerDateTime, toDayKey } from './dateFormat
 import { getAuthenticatedGoogleClient } from './googleAuth';
 import { supabase } from './supabase';
 import { notifyOwner } from './whatsapp';
-import { notifyOwnerPush } from './webPush';
+import { broadcastFreedSlot, notifyOwnerPush } from './webPush';
 import {
   formatWeeklyHoursForPrompt,
   getIsoWeekday,
@@ -826,6 +826,14 @@ async function handleRescheduleAppointment(
         `ATTENZIONE: appuntamento di ${appointment.serviceName} (cliente ${ctx.from}) spostato su Calendar al nuovo orario ${formatOwnerDateTime(args.new_start, ctx.business.timezone)}, ma il sistema di prenotazione non risulta aggiornato: mostrera' ancora il vecchio orario. Verificare a mano su Calendar.`
       );
     }
+
+    // Uno spostamento libera il vecchio slot esattamente come una
+    // cancellazione — stesso avviso broadcast, sul vecchio orario (quello
+    // nuovo e' appena stato occupato, non liberato).
+    await broadcastFreedSlot(ctx.business, {
+      serviceName: appointment.serviceName,
+      startTime: appointment.startTime,
+    });
   }
 
   return {
@@ -986,6 +994,13 @@ async function handleCancelAppointment(
         `ATTENZIONE: appuntamento di ${appointment.serviceName} (cliente ${ctx.from}, orario ${formatOwnerDateTime(appointment.startTime, ctx.business.timezone)}) cancellato su Calendar, ma il sistema di prenotazione lo mostra ancora attivo. Verificare a mano su Calendar.`
       );
     }
+
+    // Lo slot e' realmente libero su Calendar a prescindere da "saved":
+    // la scrittura vera (cancelAppointment) e' gia' andata a buon fine.
+    await broadcastFreedSlot(ctx.business, {
+      serviceName: appointment.serviceName,
+      startTime: appointment.startTime,
+    });
   }
 
   return {

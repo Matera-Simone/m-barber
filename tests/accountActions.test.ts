@@ -106,13 +106,10 @@ jest.mock('@/lib/calendar', () => {
 });
 
 const mockNotifyOwnerPush = jest.fn();
+const mockBroadcastFreedSlot = jest.fn();
 jest.mock('@/lib/webPush', () => ({
   notifyOwnerPush: (...args: unknown[]) => mockNotifyOwnerPush(...args),
-}));
-
-const mockDeleteWaitlistEntriesForPhone = jest.fn();
-jest.mock('@/lib/waitlist', () => ({
-  deleteWaitlistEntriesForPhone: (...args: unknown[]) => mockDeleteWaitlistEntriesForPhone(...args),
+  broadcastFreedSlot: (...args: unknown[]) => mockBroadcastFreedSlot(...args),
 }));
 
 import {
@@ -451,6 +448,13 @@ describe('cancelClientAppointmentAction', () => {
       serviceName: 'Taglio',
       startTime: appointment.startTime,
     });
+    // Broadcast a tutti i clienti con le notifiche attive, non solo un
+    // avviso al professionista: su richiesta esplicita, chiunque abbia le
+    // notifiche attive deve saperlo, per qualunque flusso lo abbia liberato.
+    expect(mockBroadcastFreedSlot).toHaveBeenCalledWith(BUSINESS, {
+      serviceName: 'Taglio',
+      startTime: appointment.startTime,
+    });
   });
 
   it('non cancella la riga su Supabase se la scrittura sul calendario fallisce, e non avvisa nessuno', async () => {
@@ -461,6 +465,7 @@ describe('cancelClientAppointmentAction', () => {
     expect(result).toEqual({ success: false, error: expect.any(String) });
     expect(mockCancelAppointmentRecord).not.toHaveBeenCalled();
     expect(mockNotifyOwnerPush).not.toHaveBeenCalled();
+    expect(mockBroadcastFreedSlot).not.toHaveBeenCalled();
   });
 
   it('se il calendario riesce ma il salvataggio Supabase fallisce, avvisa il professionista con un messaggio ATTENZIONE distinto, pur restituendo successo al cliente', async () => {
@@ -490,7 +495,6 @@ describe('deleteClientAccountAction', () => {
     mockDeleteAppointmentEventsForPhone.mockResolvedValue(true);
     mockDeleteAppointmentsForPhone.mockResolvedValue(true);
     mockDeleteConversationSession.mockResolvedValue(true);
-    mockDeleteWaitlistEntriesForPhone.mockResolvedValue(true);
     mockDeleteClient.mockResolvedValue(true);
   });
 
@@ -521,7 +525,6 @@ describe('deleteClientAccountAction', () => {
     expect(mockDeleteAppointmentEventsForPhone).toHaveBeenCalledWith('393664571614');
     expect(mockDeleteAppointmentsForPhone).toHaveBeenCalledWith('393664571614');
     expect(mockDeleteConversationSession).toHaveBeenCalledWith('393664571614');
-    expect(mockDeleteWaitlistEntriesForPhone).toHaveBeenCalledWith('393664571614');
     expect(mockDeleteClient).toHaveBeenCalledWith('393664571614');
     expect(mockCookieDelete).toHaveBeenCalledWith('client_session');
     expect(mockNotifyOwnerPush).toHaveBeenCalledWith(
@@ -555,6 +558,10 @@ describe('deleteClientAccountAction', () => {
       'biz-1',
       expect.objectContaining({ body: expect.stringContaining('cancellate') })
     );
+    expect(mockBroadcastFreedSlot).toHaveBeenCalledWith(BUSINESS, {
+      serviceName: 'Taglio',
+      startTime: appointment.startTime,
+    });
   });
 
   it('bug da prevenire: se la cancellazione reale su Calendar fallisce, non elimina nulla e non disconnette', async () => {
@@ -579,15 +586,6 @@ describe('deleteClientAccountAction', () => {
     expect(result).toEqual({ success: false, error: expect.any(String) });
     expect(mockDeleteClient).not.toHaveBeenCalled();
     expect(mockCookieDelete).not.toHaveBeenCalled();
-  });
-
-  it('se la cancellazione delle richieste in lista d-attesa fallisce, non elimina l-account', async () => {
-    mockDeleteWaitlistEntriesForPhone.mockResolvedValue(false);
-
-    const result = await deleteClientAccountAction();
-
-    expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockDeleteClient).not.toHaveBeenCalled();
   });
 
   it('se la cancellazione finale dell-account fallisce, risponde onestamente senza disconnettere', async () => {

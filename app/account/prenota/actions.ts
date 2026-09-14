@@ -1,28 +1,21 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import type { ActionResult } from '@/app/actions';
 import { logAppointmentEvent } from '@/lib/appointmentEvents';
 import { hasActiveAppointmentOnDay, insertAppointment } from '@/lib/appointments';
 import {
   addMinutesIso,
   checkAvailability,
+  checkDayAvailability,
   checkMonthAvailability,
   bookAppointment,
-  getDaySchedule,
   hasEnoughNotice,
-  type DaySlot,
 } from '@/lib/calendar';
 import { getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 import { getAuthenticatedCalendarForBusiness, getBusiness } from '@/lib/businesses';
 import { formatLocalDateTime, formatOwnerDateTime, toDayKey } from '@/lib/dateFormat';
 import { listServices } from '@/lib/services';
-import {
-  cancelWaitlistEntry,
-  findActiveWaitlistEntry,
-  insertWaitlistEntry,
-} from '@/lib/waitlist';
 import { notifyOwnerPush } from '@/lib/webPush';
 
 // Il telefono viene sempre da qui, mai da un parametro passato dal
@@ -36,7 +29,7 @@ async function requireClientPhone(): Promise<string | null> {
 }
 
 export type DayAvailabilityResult =
-  | { success: true; hasAvailability: boolean; freeSlots: string[]; slots: DaySlot[] }
+  | { success: true; hasAvailability: boolean; freeSlots: string[] }
   | { success: false; error: string };
 
 export async function getDayAvailabilityAction(
@@ -62,13 +55,16 @@ export async function getDayAvailabilityAction(
   const calendar = await getAuthenticatedCalendarForBusiness(business);
   // A differenza del motore conversazionale (che vuole solo qualche
   // alternativa, non l'intero elenco — vedi il default in
-  // lib/calendar.ts), l'agenda a bottoni deve mostrare l'intera griglia
-  // della giornata, liberi e occupati: chi ha scelto B nella conversazione
-  // (vedi il piano) deve poter chiedere di essere avvisato anche su un
-  // orario gia' occupato, non solo scegliere tra quelli liberi.
-  const slots = await getDaySchedule(calendar, dayKey, service, business);
-  const freeSlots = slots.filter((s) => s.available).map((s) => s.time);
-  return { success: true, hasAvailability: freeSlots.length > 0, freeSlots, slots };
+  // lib/calendar.ts), l'agenda a bottoni deve mostrare tutti gli orari
+  // liberi della giornata, mattina e pomeriggio: nessun tetto qui.
+  const result = await checkDayAvailability(
+    calendar,
+    dayKey,
+    service,
+    business,
+    Number.POSITIVE_INFINITY
+  );
+  return { success: true, ...result };
 }
 
 export type MonthAvailabilityResult =
@@ -221,92 +217,4 @@ export async function confirmBookingAction(
     service: service.name,
     dateTime: formatLocalDateTime(startIso, business.timezone),
   };
-}
-
-export type JoinWaitlistResult = ActionResult;
-
-/**
- * Il cliente chiede di essere avvisato se questo slot (gia' occupato,
- * scelto dalla griglia completa della schermata "Giorno e ora") si
- * libera. Riverifica per sicurezza sul calendario reale prima di mettere
- * in coda: se nel breve intervallo tra il caricamento della griglia e
- * questo tocco lo slot si e' davvero liberato, e' piu' onesto dirlo e far
- * prenotare subito che mettere in coda per qualcosa gia' prenotabile.
- */
-export async function joinWaitlistAction(serviceId: string, startIso: string): Promise<JoinWaitlistResult> {
-  const phone = await requireClientPhone();
-  if (!phone) {
-    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
-  }
-
-  const business = await getBusiness();
-  if (!business) {
-    return { success: false, error: 'Configurazione del salone non disponibile al momento.' };
-  }
-
-  const services = await listServices(business.id);
-  const service = services.find((s) => s.id === serviceId);
-  if (!service) {
-    return { success: false, error: 'Servizio non trovato.' };
-  }
-
-  if (!hasEnoughNotice(startIso, business.minNoticeHours)) {
-    return {
-      success: false,
-      error: `Questo orario è troppo vicino (serve almeno ${business.minNoticeHours} ${business.minNoticeHours === 1 ? 'ora' : 'ore'} di preavviso): non potresti comunque prenotarlo se si liberasse.`,
-    };
-  }
-
-  const calendar = await getAuthenticatedCalendarForBusiness(business);
-  const end = addMinutesIso(startIso, service.durationMinutes);
-
-  const { available } = await checkAvailability(calendar, startIso, end);
-  if (available) {
-    return {
-      success: false,
-      error: 'Questo orario si è appena liberato: prenotalo direttamente invece di metterti in coda.',
-    };
-  }
-
-  const existing = await findActiveWaitlistEntry(phone, serviceId, startIso);
-  if (existing) {
-    // Gia' in coda per questa stessa richiesta esatta: idempotente, non un
-    // errore (es. un doppio tocco accidentale).
-    return { success: true };
-  }
-
-  const clientName = await getClientName(phone);
-  const ok = await insertWaitlistEntry({
-    businessId: business.id,
-    phoneNumber: phone,
-    clientName,
-    serviceId: service.id,
-    serviceName: service.name,
-    durationMinutes: service.durationMinutes,
-    startTime: startIso,
-  });
-
-  if (!ok) {
-    return { success: false, error: 'Non sono riuscito a salvare la richiesta, riprova.' };
-  }
-
-  return { success: true };
-}
-
-export type CancelWaitlistResult = ActionResult;
-
-// phone dalla sessione, mai dal client: cancelWaitlistEntry verifica che
-// l'id appartenga davvero a questo numero prima di cancellare (stesso
-// principio di sicurezza di cancelClientAppointmentAction).
-export async function cancelWaitlistAction(entryId: string): Promise<CancelWaitlistResult> {
-  const phone = await requireClientPhone();
-  if (!phone) {
-    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
-  }
-
-  const ok = await cancelWaitlistEntry(entryId, phone);
-  if (!ok) {
-    return { success: false, error: "Non sono riuscito ad annullare la richiesta, riprova." };
-  }
-  return { success: true };
 }

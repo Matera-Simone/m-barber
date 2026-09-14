@@ -22,14 +22,14 @@ jest.mock('@/lib/services', () => ({
 }));
 
 const mockCheckAvailability = jest.fn();
-const mockGetDaySchedule = jest.fn();
+const mockCheckDayAvailability = jest.fn();
 const mockCheckMonthAvailability = jest.fn();
 const mockBookAppointment = jest.fn();
 jest.mock('@/lib/calendar', () => {
   const { hasEnoughNotice, addMinutesIso } = jest.requireActual('@/lib/calendar');
   return {
     checkAvailability: (...args: unknown[]) => mockCheckAvailability(...args),
-    getDaySchedule: (...args: unknown[]) => mockGetDaySchedule(...args),
+    checkDayAvailability: (...args: unknown[]) => mockCheckDayAvailability(...args),
     checkMonthAvailability: (...args: unknown[]) => mockCheckMonthAvailability(...args),
     bookAppointment: (...args: unknown[]) => mockBookAppointment(...args),
     hasEnoughNotice,
@@ -59,21 +59,10 @@ jest.mock('@/lib/webPush', () => ({
   notifyOwnerPush: (...args: unknown[]) => mockNotifyOwnerPush(...args),
 }));
 
-const mockFindActiveWaitlistEntry = jest.fn();
-const mockInsertWaitlistEntry = jest.fn();
-const mockCancelWaitlistEntry = jest.fn();
-jest.mock('@/lib/waitlist', () => ({
-  findActiveWaitlistEntry: (...args: unknown[]) => mockFindActiveWaitlistEntry(...args),
-  insertWaitlistEntry: (...args: unknown[]) => mockInsertWaitlistEntry(...args),
-  cancelWaitlistEntry: (...args: unknown[]) => mockCancelWaitlistEntry(...args),
-}));
-
 import {
-  cancelWaitlistAction,
   confirmBookingAction,
   getDayAvailabilityAction,
   getMonthAvailabilityAction,
-  joinWaitlistAction,
 } from '@/app/account/prenota/actions';
 
 const BUSINESS = {
@@ -131,35 +120,24 @@ describe('getDayAvailabilityAction', () => {
     expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
   });
 
-  it('chiama getDaySchedule con il client autenticato, la data e il servizio risolto, derivando i soli slot liberi', async () => {
-    mockGetDaySchedule.mockResolvedValue([
-      { time: '2026-08-13T09:00:00.000Z', available: true },
-      { time: '2026-08-13T09:30:00.000Z', available: false },
-    ]);
+  it('chiama checkDayAvailability con il client autenticato, la data e il servizio risolto', async () => {
+    mockCheckDayAvailability.mockResolvedValue({ hasAvailability: true, freeSlots: ['2026-08-13T09:00:00.000Z'] });
 
     const result = await getDayAvailabilityAction('svc-1', '2026-08-13');
 
     expect(mockGetAuthenticatedCalendarForBusiness).toHaveBeenCalledWith(BUSINESS);
-    expect(mockGetDaySchedule).toHaveBeenCalledWith('fake-calendar-client', '2026-08-13', SERVICE, BUSINESS);
+    expect(mockCheckDayAvailability).toHaveBeenCalledWith(
+      'fake-calendar-client',
+      '2026-08-13',
+      SERVICE,
+      BUSINESS,
+      Number.POSITIVE_INFINITY
+    );
     expect(result).toEqual({
       success: true,
       hasAvailability: true,
       freeSlots: ['2026-08-13T09:00:00.000Z'],
-      slots: [
-        { time: '2026-08-13T09:00:00.000Z', available: true },
-        { time: '2026-08-13T09:30:00.000Z', available: false },
-      ],
     });
-  });
-
-  it('hasAvailability e false se nessuno slot della griglia e libero', async () => {
-    mockGetDaySchedule.mockResolvedValue([{ time: '2026-08-13T09:00:00.000Z', available: false }]);
-
-    const result = await getDayAvailabilityAction('svc-1', '2026-08-13');
-
-    expect(result).toEqual(
-      expect.objectContaining({ success: true, hasAvailability: false, freeSlots: [] })
-    );
   });
 });
 
@@ -335,121 +313,5 @@ describe('confirmBookingAction', () => {
     const [, ownerMessage] = mockNotifyOwnerPush.mock.calls[0];
     expect(ownerMessage.title).toMatch(/attenzione/i);
     expect(ownerMessage.body).toMatch(/non salvato nel sistema/i);
-  });
-});
-
-describe('joinWaitlistAction', () => {
-  beforeEach(() => {
-    mockFindActiveWaitlistEntry.mockResolvedValue(null);
-    mockInsertWaitlistEntry.mockResolvedValue(true);
-  });
-
-  it('rifiuta senza una sessione cliente valida, senza toccare il calendario', async () => {
-    mockVerifyClientSessionToken.mockResolvedValue(null);
-
-    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
-
-    expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockGetBusiness).not.toHaveBeenCalled();
-  });
-
-  it('rifiuta un servizio non trovato senza chiamare il calendario', async () => {
-    const result = await joinWaitlistAction('svc-inesistente', FAR_FUTURE_START);
-
-    expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
-  });
-
-  it('rifiuta uno slot con preavviso insufficiente senza interrogare il calendario', async () => {
-    const tooSoon = new Date(Date.now() + 2 * 3_600_000).toISOString();
-
-    const result = await joinWaitlistAction('svc-1', tooSoon);
-
-    expect(result).toEqual({ success: false, error: expect.stringContaining('preavviso') });
-    expect(mockGetAuthenticatedCalendarForBusiness).not.toHaveBeenCalled();
-  });
-
-  it('bug da prevenire: se lo slot risulta libero alla riverifica, rifiuta la coda e invita a prenotare subito', async () => {
-    mockCheckAvailability.mockResolvedValue({ available: true, busy: [] });
-
-    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
-
-    expect(result).toEqual({ success: false, error: expect.stringContaining('liberato') });
-    expect(mockInsertWaitlistEntry).not.toHaveBeenCalled();
-  });
-
-  it('salva la richiesta in lista d-attesa quando lo slot e davvero occupato', async () => {
-    mockCheckAvailability.mockResolvedValue({ available: false, busy: [] });
-    mockGetClientName.mockResolvedValue('Mario Rossi');
-
-    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
-
-    expect(result).toEqual({ success: true });
-    expect(mockInsertWaitlistEntry).toHaveBeenCalledWith({
-      businessId: 'biz-1',
-      phoneNumber: '393331234567',
-      clientName: 'Mario Rossi',
-      serviceId: 'svc-1',
-      serviceName: 'Taglio',
-      durationMinutes: 30,
-      startTime: FAR_FUTURE_START,
-    });
-  });
-
-  it('e idempotente: una richiesta gia attiva per la stessa esatta combinazione non ne crea una seconda', async () => {
-    mockCheckAvailability.mockResolvedValue({ available: false, busy: [] });
-    mockFindActiveWaitlistEntry.mockResolvedValue({
-      id: 'wl-1',
-      phoneNumber: '393331234567',
-      clientName: 'Mario Rossi',
-      serviceId: 'svc-1',
-      serviceName: 'Taglio',
-      durationMinutes: 30,
-      startTime: FAR_FUTURE_START,
-      status: 'active',
-      createdAt: '2026-07-20T08:00:00.000Z',
-    });
-
-    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
-
-    expect(result).toEqual({ success: true });
-    expect(mockInsertWaitlistEntry).not.toHaveBeenCalled();
-  });
-
-  it('restituisce un errore onesto se il salvataggio fallisce', async () => {
-    mockCheckAvailability.mockResolvedValue({ available: false, busy: [] });
-    mockInsertWaitlistEntry.mockResolvedValue(false);
-
-    const result = await joinWaitlistAction('svc-1', FAR_FUTURE_START);
-
-    expect(result).toEqual({ success: false, error: expect.any(String) });
-  });
-});
-
-describe('cancelWaitlistAction', () => {
-  it('rifiuta senza una sessione cliente valida', async () => {
-    mockVerifyClientSessionToken.mockResolvedValue(null);
-
-    const result = await cancelWaitlistAction('wl-1');
-
-    expect(result).toEqual({ success: false, error: expect.any(String) });
-    expect(mockCancelWaitlistEntry).not.toHaveBeenCalled();
-  });
-
-  it('cancella passando id e numero di telefono della sessione, mai un numero passato dal client', async () => {
-    mockCancelWaitlistEntry.mockResolvedValue(true);
-
-    const result = await cancelWaitlistAction('wl-1');
-
-    expect(result).toEqual({ success: true });
-    expect(mockCancelWaitlistEntry).toHaveBeenCalledWith('wl-1', '393331234567');
-  });
-
-  it('restituisce un errore onesto se la cancellazione fallisce', async () => {
-    mockCancelWaitlistEntry.mockResolvedValue(false);
-
-    const result = await cancelWaitlistAction('wl-1');
-
-    expect(result).toEqual({ success: false, error: expect.any(String) });
   });
 });

@@ -1,5 +1,8 @@
 import webpush from 'web-push';
+import { hasEnoughNotice } from './calendar';
+import { formatOwnerDateTime, toDayKey } from './dateFormat';
 import {
+  listSubscriptionsForAllClientsOfBusiness,
   listSubscriptionsForBusiness,
   listSubscriptionsForPhone,
   removeSubscription,
@@ -88,4 +91,35 @@ export async function notifyOwnerPush(businessId: string, message: PushMessage):
 export async function notifyClientPush(phoneNumber: string, message: PushMessage): Promise<void> {
   const subscriptions = await listSubscriptionsForPhone(phoneNumber);
   await sendToSubscriptions(subscriptions, message);
+}
+
+/**
+ * Avvisa TUTTI i clienti con le notifiche attive quando uno slot si
+ * libera — non solo chi l'aveva "chiesto" (non esiste piu' quella
+ * richiesta personale, su richiesta esplicita del professionista: chi ha
+ * le notifiche attive le riceve e basta, per qualunque slot liberato, da
+ * qualunque flusso — cancellazione/spostamento del cliente via app o
+ * chat, o del professionista direttamente su Calendar). Nessun avviso se
+ * il preavviso minimo del salone non e' piu' rispettato: un posto
+ * "liberato" a due minuti dall'inizio non e' realisticamente prenotabile,
+ * l'avviso sarebbe solo rumore. Stesso principio delle altre notifiche
+ * push: mai un errore per chi chiama, un problema di invio non deve mai
+ * far fallire la cancellazione/lo spostamento reale di cui questa e' solo
+ * un effetto secondario.
+ */
+export async function broadcastFreedSlot(
+  business: { id: string; timezone: string; minNoticeHours: number },
+  freed: { serviceName: string; startTime: string }
+): Promise<void> {
+  if (!hasEnoughNotice(freed.startTime, business.minNoticeHours)) return;
+
+  const subscriptions = await listSubscriptionsForAllClientsOfBusiness(business.id);
+  if (subscriptions.length === 0) return;
+
+  const dayKey = toDayKey(new Date(freed.startTime), business.timezone);
+  await sendToSubscriptions(subscriptions, {
+    title: 'Si è liberato un posto!',
+    body: `${freed.serviceName} alle ${formatOwnerDateTime(freed.startTime, business.timezone)}: prenota subito prima che se lo prenda qualcun altro.`,
+    url: `/account/prenota?giorno=${dayKey}`,
+  });
 }

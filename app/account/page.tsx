@@ -1,8 +1,10 @@
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { subscribeClientToPushAction, unsubscribeClientFromPushAction } from '@/app/account/actions';
 import AccountShell from '@/app/components/AccountShell';
 import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
+import FreedSlotAlertCard from '@/app/components/FreedSlotAlertCard';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
 import { findActiveAppointments, findPastAppointments } from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
@@ -161,6 +163,11 @@ export default async function AccountPage() {
             </div>
           </section>
         )}
+
+        <FreedSlotAlertCard
+          subscribeAction={subscribeClientToPushAction}
+          unsubscribeAction={unsubscribeClientFromPushAction}
+        />
 
         <section className="mt-8 animate-fade-slide-in [animation-delay:140ms]">
           <p className={sectionLabelClassName}>Prenota di nuovo</p>

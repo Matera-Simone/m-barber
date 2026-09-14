@@ -611,6 +611,33 @@ del client Calendar autenticato + persistenza della cache del token in
 caso di refresh), ora un solo posto — il nuovo cron ne aveva bisogno una
 terza volta, occasione per consolidarla invece di copiarla ancora.
 
+Aggiunta subito dopo, su richiesta esplicita del professionista: senza un
+invito esplicito, un cliente non aveva motivo di attivare mai le notifiche
+push (finora attivabili solo dal profilo, pensate li' per i promemoria
+appuntamento) — quindi non riceveva nemmeno il broadcast "si e' liberato
+un posto", pur essendo gia' iscritto a tutti gli effetti alla stessa
+tabella che lo alimenta. Nuova card **`FreedSlotAlertCard`** in Home
+cliente (`app/account/page.tsx`, tra "Altri appuntamenti" e "Prenota di
+nuovo" — scartata l'idea di una quarta tessera nella griglia "Prenota di
+nuovo": quelle sono servizi prenotabili veri, una tessera "mettiti in
+coda" in mezzo sarebbe sembrata un servizio anche lei pur comportandosi in
+modo completamente diverso), bottone "Mettimi in coda" con testo "Ti
+avviseremo quando si libera il primo posto disponibile" a conferma
+avvenuta. **Non e' una seconda coda**: e' la stessa identica iscrizione
+push gia' esistente (`subscribeClientToPushAction`, la stessa tabella
+`push_subscriptions` filtrata per `business_id` gia' usata da
+`broadcastFreedSlot`) — chi la attiva qui la vede attiva anche nel
+profilo, e viceversa, e disattivarla da un posto la disattiva ovunque;
+nessuno stato "in coda" separato da tracciare, coerente con l'aver tolto
+la lista d'attesa personale con la propria tabella dedicata. Il
+boilerplate del Push API (stato dell'iscrizione, richiesta permesso,
+`pushManager.subscribe`) e' stato estratto dal gia' esistente
+`PushNotificationToggle` in un hook condiviso (`usePushSubscription`,
+`app/components/`) invece di duplicarlo: `PushNotificationToggle` (usato
+nel profilo, sia cliente sia professionista) e `FreedSlotAlertCard`
+(Home cliente) sono ora due presentazioni diverse sullo stesso stato,
+nessuna delle due logica push duplicata.
+
 ## Prossimi anelli, in ordine
 
 1. Whitelist esplicita e protocollo di escalation come logica vera,

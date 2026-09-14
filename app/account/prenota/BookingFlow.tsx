@@ -48,10 +48,10 @@ type SlotsState =
 
 // Quali giorni del MESE mostrato hanno almeno uno slot libero — una sola
 // chiamata per l'intero mese (getMonthAvailabilityAction), non una per
-// giorno. 'idle'/'loading'/'error' ricadono sulla sola stima client-side
-// (passato/chiusura fissa, gia' nota senza rete): un giorno diventa
-// "sicuramente senza disponibilita'" solo quando questi dati sono
-// realmente arrivati, mai per supposizione.
+// giorno. Usato solo per un suggerimento visivo (vedi isKnownEmpty piu'
+// sotto: anello invece di riempimento pieno), mai per disabilitare un
+// giorno — un giorno pieno resta comunque una destinazione valida, per la
+// lista d'attesa.
 type MonthAvailabilityState =
   | { status: 'idle' }
   | { status: 'loading' }
@@ -414,25 +414,22 @@ export default function BookingFlow({
               // (uno slot occupato da qualcun altro tra il controllo del
               // mese e il tap effettivo).
               const isKnownEmptyFromTap = Boolean(selectedServiceId) && emptyDayKeys.has(`${selectedServiceId}:${cellKey}`);
+              // Solo un suggerimento visivo ora (anello invece di
+              // riempimento pieno, aria-label che lo dice), non piu' un
+              // motivo per disabilitare il giorno: da quando esiste la
+              // lista d'attesa (vedi B nel piano), un giorno pieno ma
+              // aperto resta una destinazione valida — il cliente deve
+              // poterci navigare per vedere la griglia intera e chiedere
+              // di essere avvisato su un orario occupato, non solo su
+              // quelli gia' liberi.
               const isKnownEmpty =
                 (monthAvailability.status === 'loaded' && !monthAvailability.availableDayKeys.has(cellKey)) ||
                 isKnownEmptyFromTap;
-              // Bug reale corretto: durante il breve caricamento (idle o
-              // loading) la griglia mostrava tutti i giorni non passati/non
-              // chiusi come cliccabili, per poi disattivarne molti di
-              // scatto un istante dopo appena arrivava la disponibilita'
-              // vera — un lampeggio confuso. Finche' non sappiamo per
-              // certo, nessun giorno e' cliccabile: mai uno stato
-              // provvisorio "sembra disponibile". Solo se la richiesta
-              // fallisce (errore di rete) si ricade sulla sola stima
-              // client-side, cosi' il calendario resta comunque usabile
-              // invece di restare bloccato per sempre.
-              const isDisabled =
-                monthAvailability.status === 'loaded'
-                  ? isKnownEmpty
-                  : monthAvailability.status === 'error'
-                    ? isPast || isClosed || isKnownEmptyFromTap
-                    : true;
+              // Disabilitato solo se davvero non prenotabile in alcun modo
+              // (passato, o giorno di chiusura fissa del salone) — entrambi
+              // noti subito, senza rete, quindi nessun rischio di "lampeggio"
+              // dovuto alla disponibilita' che arriva dopo.
+              const isDisabled = isPast || isClosed;
               const isSelected = cellKey === dayKey;
               const isToday = cellKey === initialDayKey;
 
@@ -451,7 +448,9 @@ export default function BookingFlow({
                         ? 'bg-acid font-semibold text-black'
                         : isDisabled
                           ? 'cursor-not-allowed text-ink/25'
-                          : 'text-ink hover:bg-hairline/40'
+                          : isKnownEmpty
+                            ? 'text-ink/50 hover:bg-hairline/40'
+                            : 'text-ink hover:bg-hairline/40'
                   }`}
                 >
                   {Number(cellKey.slice(-2))}

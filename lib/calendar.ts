@@ -372,52 +372,6 @@ function computeFreeSlotsForDay(
   return { hasAvailability: freeSlots.length > 0, freeSlots };
 }
 
-export interface DaySlot {
-  time: string;
-  available: boolean;
-}
-
-/**
- * Come computeFreeSlotsForDay, ma restituisce OGNI slot della griglia (non
- * solo i liberi, non tagliato a un tetto), ciascuno con il proprio esito.
- * Nata per la lista d'attesa: il cliente deve poter scegliere anche un
- * orario gia' occupato per chiedere di essere avvisato se si libera, non
- * solo scegliere tra quelli gia' liberi. Stessa identica griglia di
- * candidati (generateSlotCandidates) di computeFreeSlotsForDay — un solo
- * posto dove vive la generazione, cosi' i due percorsi non possono
- * disallinearsi tra loro.
- */
-function computeDayScheduleForDay(
-  dayKey: string,
-  service: AvailabilityService,
-  business: AvailabilityBusinessConfig,
-  busyIntervals: BusyInterval[]
-): DaySlot[] {
-  const isoWeekday = getIsoWeekday(dayKey);
-  const windows = business.weeklyHours[isoWeekday] ?? [];
-  if (windows.length === 0) return [];
-
-  const windowsMillis = windowBoundsMillis(dayKey, windows, business.timezone);
-  const granularityMs = business.slotGranularityMinutes * 60_000;
-  const durationMs = service.durationMinutes * 60_000;
-  const sortedCandidates = generateSlotCandidates(windowsMillis, durationMs, granularityMs, busyIntervals);
-
-  const slots: DaySlot[] = [];
-
-  for (const slotStart of sortedCandidates) {
-    const slotEnd = slotStart + durationMs;
-    if (!isWithinAnyWindowMillis(slotStart, slotEnd, windowsMillis)) continue;
-
-    const slotStartIso = new Date(slotStart).toISOString();
-    if (!hasEnoughNotice(slotStartIso, business.minNoticeHours)) continue;
-
-    const available = !busyIntervals.some((b) => intervalsOverlap(slotStart, slotEnd, b.start, b.end));
-    slots.push({ time: slotStartIso, available });
-  }
-
-  return slots;
-}
-
 function busyFromFreebusyResult(busy: { start?: string | null; end?: string | null }[]): BusyInterval[] {
   return busy
     .filter((interval) => interval.start && interval.end)
@@ -446,8 +400,7 @@ function busyFromFreebusyResult(busy: { start?: string | null; end?: string | nu
 // non lo segnala mai come occupato di per se' — l'esclusione di quel buco
 // viene dalla generazione dei candidati (generateSlotCandidates), non da
 // questa chiamata. null se il giorno e' di chiusura settimanale: nessuna
-// chiamata a Google in quel caso. Condivisa tra checkDayAvailability e
-// getDaySchedule, un solo posto dove vive il fetch per un singolo giorno.
+// chiamata a Google in quel caso.
 async function fetchDayBusyIntervals(
   calendar: CalendarClient,
   dayKey: string,
@@ -481,25 +434,6 @@ export async function checkDayAvailability(
   if (busyIntervals === null) return { hasAvailability: false, freeSlots: [] };
 
   return computeFreeSlotsForDay(dayKey, service, business, busyIntervals, maxSlots);
-}
-
-/**
- * Come checkDayAvailability, ma per la vista completa della giornata (vedi
- * computeDayScheduleForDay): serve alla lista d'attesa, dove il cliente
- * deve poter scegliere anche un orario occupato. Stessa singola chiamata
- * freebusy (fetchDayBusyIntervals), mai due chiamate Calendar per la
- * stessa schermata.
- */
-export async function getDaySchedule(
-  calendar: CalendarClient,
-  dayKey: string,
-  service: AvailabilityService,
-  business: AvailabilityBusinessConfig
-): Promise<DaySlot[]> {
-  const busyIntervals = await fetchDayBusyIntervals(calendar, dayKey, business);
-  if (busyIntervals === null) return [];
-
-  return computeDayScheduleForDay(dayKey, service, business, busyIntervals);
 }
 
 /**

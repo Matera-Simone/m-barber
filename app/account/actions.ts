@@ -36,8 +36,7 @@ import {
   clientPasswordResetRequestSchema,
   clientRegisterFormSchema,
 } from '@/lib/schemas';
-import { deleteWaitlistEntriesForPhone } from '@/lib/waitlist';
-import { notifyOwnerPush } from '@/lib/webPush';
+import { broadcastFreedSlot, notifyOwnerPush } from '@/lib/webPush';
 
 const SESSION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 giorni
 
@@ -255,6 +254,13 @@ export async function cancelClientAppointmentAction(appointmentId: string): Prom
     });
   }
 
+  // Lo slot e' realmente libero su Calendar a prescindere da "saved": la
+  // scrittura vera (cancelAppointment) e' gia' andata a buon fine sopra.
+  await broadcastFreedSlot(business, {
+    serviceName: appointment.serviceName,
+    startTime: appointment.startTime,
+  });
+
   return { success: true };
 }
 
@@ -309,16 +315,19 @@ export async function deleteClientAccountAction(): Promise<ActionResult> {
         serviceName: appointment.serviceName,
         startTime: appointment.startTime,
       });
+      await broadcastFreedSlot(business, {
+        serviceName: appointment.serviceName,
+        startTime: appointment.startTime,
+      });
     }
   }
 
-  const [eventsDeleted, appointmentsDeleted, conversationDeleted, waitlistDeleted] = await Promise.all([
+  const [eventsDeleted, appointmentsDeleted, conversationDeleted] = await Promise.all([
     deleteAppointmentEventsForPhone(phone),
     deleteAppointmentsForPhone(phone),
     deleteConversationSession(phone),
-    deleteWaitlistEntriesForPhone(phone),
   ]);
-  if (!eventsDeleted || !appointmentsDeleted || !conversationDeleted || !waitlistDeleted) {
+  if (!eventsDeleted || !appointmentsDeleted || !conversationDeleted) {
     return { success: false, error: 'Non sono riuscito a eliminare tutti i dati collegati. Riprova.' };
   }
 

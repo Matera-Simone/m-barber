@@ -19,10 +19,23 @@ import BookingFlow from './BookingFlow';
 // iniziale diverso — se l'id non corrisponde a nessun servizio reale (es.
 // link vecchio dopo che il servizio e' stato rimosso), si ricade sul
 // normale primo schermo di scelta, mai un flusso rotto.
+//
+// searchParams.giorno (opzionale, dal link della notifica push "si e'
+// liberato un posto" — vedi broadcastFreedSlot in lib/webPush.ts e
+// app/api/cron/waitlist-check): il giorno in cui si e' liberato uno slot,
+// cosi' BookingFlow puo' aprirsi gia' su quel giorno invece di "oggi".
+// Solo il giorno, non un orario/servizio precisi: la notifica e' generica
+// (chiunque abbia le notifiche attive la riceve, non solo chi lo stava
+// aspettando), quindi non sappiamo quale servizio il cliente vuole ne' se
+// lo slot esatto sia ancora libero — resta al cliente scegliere servizio
+// e orario dalla vera disponibilita' di quel giorno. Mai fidarsi
+// ciecamente di un parametro esterno: validato (formato, non nel passato)
+// e ignorato del tutto se sospetto — ricade sul comportamento normale
+// (giorno = oggi), mai un flusso rotto.
 export default async function PrenotaPage({
   searchParams,
 }: {
-  searchParams: { servizio?: string };
+  searchParams: { servizio?: string; giorno?: string };
 }) {
   const token = cookies().get(CLIENT_SESSION_COOKIE)?.value;
   const session = token ? await verifyClientSessionToken(token) : null;
@@ -53,6 +66,14 @@ export default async function PrenotaPage({
     ? requestedServiceId!
     : null;
 
+  const todayKey = toDayKey(new Date(), business.timezone);
+
+  const candidateDayKey = searchParams.giorno;
+  const initialTargetDayKey =
+    candidateDayKey && /^\d{4}-\d{2}-\d{2}$/.test(candidateDayKey) && candidateDayKey >= todayKey
+      ? candidateDayKey
+      : null;
+
   return (
     <AccountShell>
       <BookingFlow
@@ -70,6 +91,7 @@ export default async function PrenotaPage({
         // dal resto del sistema (checkDayAvailability, hasEnoughNotice).
         initialDayKey={toDayKey(new Date(), business.timezone)}
         initialServiceId={initialServiceId}
+        initialTargetDayKey={initialTargetDayKey}
       />
     </AccountShell>
   );

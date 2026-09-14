@@ -111,3 +111,29 @@ export async function listSubscriptionsForPhone(phoneNumber: string): Promise<St
   }
   return data ?? [];
 }
+
+// Tutti i dispositivi di TUTTI i clienti di questo salone (non un singolo
+// numero): per la notifica broadcast "si e' liberato un posto" (vedi
+// broadcastFreedSlot in lib/webPush.ts), mandata a chiunque abbia le
+// notifiche attive, non solo a chi aveva chiesto proprio quello slot —
+// non esiste piu' quella richiesta personale. Speculare a
+// listSubscriptionsForBusiness (.is('phone_number', null), le iscrizioni
+// del professionista): qui invece .not(...'is', null), ogni riga con un
+// numero di telefono valorizzato appartiene a un cliente. business_id
+// filtrato per lo stesso motivo gia' documentato li' — bug reale gia'
+// successo in passato per la mancanza di questo filtro.
+export async function listSubscriptionsForAllClientsOfBusiness(
+  businessId: string
+): Promise<StoredPushSubscription[]> {
+  const { data, error } = await supabase
+    .from(PUSH_SUBSCRIPTIONS_TABLE)
+    .select('endpoint, p256dh, auth')
+    .eq('business_id', businessId)
+    .not('phone_number', 'is', null);
+
+  if (error) {
+    console.error('Errore nel caricare le iscrizioni push dei clienti da Supabase:', error);
+    return [];
+  }
+  return data ?? [];
+}

@@ -34,7 +34,6 @@ import {
   checkCalendarConnection,
   checkDayAvailability,
   checkMonthAvailability,
-  getDaySchedule,
   getGoogleCalendarUrl,
   rescheduleAppointment,
   type AvailabilityBusinessConfig,
@@ -651,81 +650,6 @@ describe('checkDayAvailability', () => {
     const result = await checkDayAvailability(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
 
     expect(result.freeSlots.filter((slot) => slot === endUtc)).toHaveLength(1);
-  });
-});
-
-describe('getDaySchedule', () => {
-  const CLOSED_WEEKDAYS = [1, 7];
-  const WEEKLY_HOURS: WeeklyHours = {
-    1: [],
-    2: [{ start: '09:00', end: '19:00' }],
-    3: [{ start: '09:00', end: '19:00' }],
-    4: [{ start: '09:00', end: '19:00' }],
-    5: [{ start: '09:00', end: '19:00' }],
-    6: [{ start: '09:00', end: '19:00' }],
-    7: [],
-  };
-  const BUSINESS: AvailabilityBusinessConfig = {
-    weeklyHours: WEEKLY_HOURS,
-    timezone: 'Europe/Rome',
-    slotGranularityMinutes: 30,
-    minNoticeHours: 5,
-  };
-  const SERVICE: AvailabilityService = { name: 'Taglio', durationMinutes: 30 };
-  const DAY_KEY = futureOpenDayKey(7, CLOSED_WEEKDAYS);
-  const DAY_START_UTC = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:00:00', 'Europe/Rome')).toISOString();
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('restituisce ogni slot della giornata, non solo i liberi, ciascuno con il proprio esito', async () => {
-    const busyUntilUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '09:30:00', 'Europe/Rome')).toISOString();
-    mockFreebusyQuery.mockResolvedValue({
-      data: { calendars: { primary: { busy: [{ start: DAY_START_UTC, end: busyUntilUtc }] } } },
-    });
-
-    const result = await getDaySchedule(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
-
-    // 09:00-19:00, servizio da 30 minuti: 20 slot in totale, di cui il primo
-    // occupato (09:00-09:30) e tutti gli altri liberi.
-    expect(result).toHaveLength(20);
-    expect(result[0]).toEqual({ time: DAY_START_UTC, available: false });
-    expect(result[1]).toEqual({ time: busyUntilUtc, available: true });
-    expect(result.filter((s) => !s.available)).toHaveLength(1);
-  });
-
-  it('una giornata completamente piena restituisce comunque tutti gli slot, tutti occupati', async () => {
-    const dayEndUtc = new Date(zonedTimeToUtcMillis(DAY_KEY, '19:00:00', 'Europe/Rome')).toISOString();
-    mockFreebusyQuery.mockResolvedValue({
-      data: { calendars: { primary: { busy: [{ start: DAY_START_UTC, end: dayEndUtc }] } } },
-    });
-
-    const result = await getDaySchedule(fakeCalendar, DAY_KEY, SERVICE, BUSINESS);
-
-    expect(result).toHaveLength(20);
-    expect(result.every((s) => !s.available)).toBe(true);
-  });
-
-  it('un giorno di chiusura settimanale restituisce un array vuoto senza interrogare il calendario', async () => {
-    const result = await getDaySchedule(fakeCalendar, '2026-07-26', SERVICE, BUSINESS);
-
-    expect(result).toEqual([]);
-    expect(mockFreebusyQuery).not.toHaveBeenCalled();
-  });
-
-  it('esclude dalla griglia gli slot troppo vicini per il preavviso minimo, come checkDayAvailability', async () => {
-    mockFreebusyQuery.mockResolvedValue({ data: { calendars: { primary: { busy: [] } } } });
-    const today = futureOpenDayKey(0, CLOSED_WEEKDAYS);
-
-    const result = await getDaySchedule(fakeCalendar, today, SERVICE, BUSINESS);
-
-    // Con 5 ore di preavviso minimo, nessuno slot restituito (libero o
-    // occupato che sia) puo' cadere entro le prossime 5 ore da adesso.
-    const earliestBookable = Date.now() + BUSINESS.minNoticeHours * 3_600_000;
-    for (const slot of result) {
-      expect(new Date(slot.time).getTime()).toBeGreaterThanOrEqual(earliestBookable);
-    }
   });
 });
 

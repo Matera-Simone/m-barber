@@ -9,6 +9,7 @@ jest.mock('@/lib/supabase', () => {
   // Stesso mockSelectEq per entrambe (nessun test esercita i due percorsi
   // insieme): ogni test imposta l'implementazione che gli serve.
   const mockIs = jest.fn();
+  const mockNot = jest.fn();
   const mockSelectEq = jest.fn();
   const mockSelect = jest.fn(() => ({ eq: mockSelectEq }));
   const mockFrom = jest.fn(() => ({
@@ -19,11 +20,12 @@ jest.mock('@/lib/supabase', () => {
 
   return {
     supabase: { from: mockFrom },
-    __mocks: { mockFrom, mockUpsert, mockDelete, mockDeleteEq, mockSelect, mockSelectEq, mockIs },
+    __mocks: { mockFrom, mockUpsert, mockDelete, mockDeleteEq, mockSelect, mockSelectEq, mockIs, mockNot },
   };
 });
 
 import {
+  listSubscriptionsForAllClientsOfBusiness,
   listSubscriptionsForBusiness,
   listSubscriptionsForPhone,
   parsePushSubscriptionJson,
@@ -31,7 +33,7 @@ import {
   saveSubscription,
 } from '@/lib/pushSubscriptions';
 
-const { mockFrom, mockUpsert, mockDeleteEq, mockSelectEq, mockIs } =
+const { mockFrom, mockUpsert, mockDeleteEq, mockSelectEq, mockIs, mockNot } =
   jest.requireMock('@/lib/supabase').__mocks;
 
 const VALID_SUBSCRIPTION_JSON = {
@@ -161,6 +163,31 @@ describe('listSubscriptionsForBusiness', () => {
     mockIs.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
 
     const result = await listSubscriptionsForBusiness('biz-1');
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('listSubscriptionsForAllClientsOfBusiness', () => {
+  it('restituisce le iscrizioni di tutti i clienti del business, escludendo quella del professionista (phone_number nullo)', async () => {
+    mockSelectEq.mockReturnValue({ not: mockNot });
+    mockNot.mockResolvedValue({
+      data: [{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }],
+      error: null,
+    });
+
+    const result = await listSubscriptionsForAllClientsOfBusiness('biz-1');
+
+    expect(result).toEqual([{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }]);
+    expect(mockSelectEq).toHaveBeenCalledWith('business_id', 'biz-1');
+    expect(mockNot).toHaveBeenCalledWith('phone_number', 'is', null);
+  });
+
+  it('restituisce un array vuoto se la query fallisce, senza esplodere', async () => {
+    mockSelectEq.mockReturnValue({ not: mockNot });
+    mockNot.mockResolvedValue({ data: null, error: { message: 'connessione persa' } });
+
+    const result = await listSubscriptionsForAllClientsOfBusiness('biz-1');
 
     expect(result).toEqual([]);
   });

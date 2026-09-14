@@ -54,6 +54,13 @@ jest.mock('@/app/components/AccountShell', () => ({
 }));
 
 import PrenotaPage from '@/app/account/prenota/page';
+import { toDayKey } from '@/lib/dateFormat';
+
+// Un giorno ben avanti nel futuro (mai uno fisso: questi test vanno letti
+// anche a distanza di mesi/anni).
+function futureDayKey(timezone: string): string {
+  return toDayKey(new Date(Date.now() + 30 * 24 * 3_600_000), timezone);
+}
 
 describe('PrenotaPage', () => {
   beforeEach(() => {
@@ -105,6 +112,7 @@ describe('PrenotaPage', () => {
       closedWeekdays: [1, 7],
       initialDayKey: expect.any(String),
       initialServiceId: null,
+      initialTargetDayKey: null,
     });
   });
 
@@ -134,5 +142,39 @@ describe('PrenotaPage', () => {
 
     const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
     expect(payload.initialServiceId).toBeNull();
+  });
+
+  describe('?giorno (dal link della notifica broadcast "si e liberato un posto")', () => {
+    beforeEach(() => {
+      mockCookieGet.mockReturnValue({ value: 'token-valido' });
+      mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+      mockGetBusiness.mockResolvedValue({ id: 'biz-1', timezone: 'Europe/Rome', weeklyHours: {} });
+      mockListServices.mockResolvedValue([
+        { id: 'svc-1', name: 'Taglio', durationMinutes: 30, priceEuros: 13 },
+      ]);
+    });
+
+    it('passa il giorno a BookingFlow quando e valido, indipendentemente da un servizio', async () => {
+      const dayKey = futureDayKey('Europe/Rome');
+
+      render(await PrenotaPage({ searchParams: { giorno: dayKey } }));
+
+      const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
+      expect(payload.initialTargetDayKey).toBe(dayKey);
+    });
+
+    it('ignora un giorno con formato non valido', async () => {
+      render(await PrenotaPage({ searchParams: { giorno: '13-08-2026' } }));
+
+      const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
+      expect(payload.initialTargetDayKey).toBeNull();
+    });
+
+    it('ignora un giorno nel passato', async () => {
+      render(await PrenotaPage({ searchParams: { giorno: '2020-01-01' } }));
+
+      const payload = JSON.parse(screen.getByTestId('booking-flow').textContent ?? '{}');
+      expect(payload.initialTargetDayKey).toBeNull();
+    });
   });
 });

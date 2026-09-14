@@ -38,11 +38,6 @@ jest.mock('@/lib/services', () => ({
   listServices: (...args: unknown[]) => mockListServices(...args),
 }));
 
-const mockFindVisibleWaitlistEntries = jest.fn();
-jest.mock('@/lib/waitlist', () => ({
-  findVisibleWaitlistEntries: (...args: unknown[]) => mockFindVisibleWaitlistEntries(...args),
-}));
-
 const mockRedirect = jest.fn();
 mockRedirect.mockImplementation((path: string) => {
   throw new Error(`NEXT_REDIRECT:${path}`);
@@ -70,17 +65,6 @@ jest.mock('@/app/components/AppointmentCancelButton', () => ({
   __esModule: true,
   default: ({ appointmentId }: { appointmentId: string }) => (
     <button type="button" aria-label={`Cancella prenotazione ${appointmentId}`} />
-  ),
-}));
-
-// Stesso motivo di AppointmentCancelButton sopra: il vero componente
-// importa (transitivamente) app/account/prenota/actions, una catena di
-// moduli pesante per questi test, che restano concentrati sul contenuto
-// della dashboard.
-jest.mock('@/app/components/WaitlistCancelButton', () => ({
-  __esModule: true,
-  default: ({ entryId }: { entryId: string }) => (
-    <button type="button" aria-label={`Annulla richiesta ${entryId}`} />
   ),
 }));
 
@@ -130,7 +114,6 @@ describe('AccountPage (dashboard cliente)', () => {
     mockFindActiveAppointments.mockResolvedValue([]);
     mockFindPastAppointments.mockResolvedValue([]);
     mockListServices.mockResolvedValue([]);
-    mockFindVisibleWaitlistEntries.mockResolvedValue([]);
   });
 
   it('bug che deve restare corretto: senza un cookie di sessione valido reindirizza al login cliente', async () => {
@@ -342,57 +325,5 @@ describe('AccountPage (dashboard cliente)', () => {
     render(await AccountPage());
 
     expect(screen.queryByText('Ultimo appuntamento')).not.toBeInTheDocument();
-  });
-
-  it('senza richieste in lista d-attesa, non mostra la sezione', async () => {
-    render(await AccountPage());
-
-    expect(screen.queryByText("Lista d'attesa")).not.toBeInTheDocument();
-  });
-
-  it('una richiesta ancora attiva mostra "In attesa che si liberi" con il pulsante di annullamento', async () => {
-    mockFindVisibleWaitlistEntries.mockResolvedValue([
-      {
-        id: 'wl-1',
-        phoneNumber: '393664571614',
-        clientName: 'Simone Matera',
-        serviceId: 'svc-taglio',
-        serviceName: 'Taglio',
-        durationMinutes: 30,
-        startTime: new Date(Date.now() + 48 * 3_600_000).toISOString(),
-        status: 'active',
-        createdAt: '2026-07-20T08:00:00.000Z',
-      },
-    ]);
-
-    render(await AccountPage());
-
-    expect(screen.getByText("Lista d'attesa")).toBeInTheDocument();
-    expect(screen.getByText('In attesa che si liberi')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Annulla richiesta wl-1' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Prenota ora/ })).not.toBeInTheDocument();
-  });
-
-  it('una richiesta notificata mostra "Si è liberato!" con un link diretto a prenotare, non il pulsante di annullamento', async () => {
-    mockFindVisibleWaitlistEntries.mockResolvedValue([
-      {
-        id: 'wl-2',
-        phoneNumber: '393664571614',
-        clientName: 'Simone Matera',
-        serviceId: 'svc-taglio',
-        serviceName: 'Taglio',
-        durationMinutes: 30,
-        startTime: new Date(Date.now() + 48 * 3_600_000).toISOString(),
-        status: 'notified',
-        createdAt: '2026-07-20T08:00:00.000Z',
-      },
-    ]);
-
-    render(await AccountPage());
-
-    expect(screen.getByText('Si è liberato!')).toBeInTheDocument();
-    const link = screen.getByRole('link', { name: 'Prenota ora' });
-    expect(link).toHaveAttribute('href', '/account/prenota?servizio=svc-taglio');
-    expect(screen.queryByRole('button', { name: 'Annulla richiesta wl-2' })).not.toBeInTheDocument();
   });
 });

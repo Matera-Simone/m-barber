@@ -38,6 +38,14 @@ jest.mock('@/lib/services', () => ({
   listServices: (...args: unknown[]) => mockListServices(...args),
 }));
 
+// Le Server Action del profilo cliente non servono qui (solo passate come
+// prop a FreedSlotAlertCard, gia' mockato sotto): un doppio basta a far
+// risolvere l'import senza tirare dentro lib/pushSubscriptions/lib/supabase.
+jest.mock('@/app/account/actions', () => ({
+  subscribeClientToPushAction: jest.fn(),
+  unsubscribeClientFromPushAction: jest.fn(),
+}));
+
 const mockRedirect = jest.fn();
 mockRedirect.mockImplementation((path: string) => {
   throw new Error(`NEXT_REDIRECT:${path}`);
@@ -66,6 +74,15 @@ jest.mock('@/app/components/AppointmentCancelButton', () => ({
   default: ({ appointmentId }: { appointmentId: string }) => (
     <button type="button" aria-label={`Cancella prenotazione ${appointmentId}`} />
   ),
+}));
+
+// FreedSlotAlertCard ha i suoi test dedicati (tests/FreedSlotAlertCard.test.tsx),
+// che coprono gia' il boilerplate del Push API (browser non supportato,
+// permesso negato, iscrizione, errori): qui basta un doppio, cosi' questi
+// test restano concentrati sul contenuto della dashboard.
+jest.mock('@/app/components/FreedSlotAlertCard', () => ({
+  __esModule: true,
+  default: () => <div data-testid="freed-slot-alert-card" />,
 }));
 
 // AccountPage e' un Server Component async: e' semplicemente una funzione
@@ -325,5 +342,11 @@ describe('AccountPage (dashboard cliente)', () => {
     render(await AccountPage());
 
     expect(screen.queryByText('Ultimo appuntamento')).not.toBeInTheDocument();
+  });
+
+  it('mostra la card per attivare la notifica "si e liberato un posto"', async () => {
+    render(await AccountPage());
+
+    expect(screen.getByTestId('freed-slot-alert-card')).toBeInTheDocument();
   });
 });

@@ -220,7 +220,7 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     expect(screen.queryByText(/il salone è chiuso/i)).not.toBeInTheDocument();
   });
 
-  it('un giorno scoperto senza slot liberi diventa non ripetibile nel calendario, senza nuove richieste', async () => {
+  it('un giorno scoperto senza slot liberi resta cliccabile (per la lista d-attesa), solo distinto visivamente', async () => {
     mockGetDayAvailabilityAction.mockResolvedValueOnce({
       success: true,
       hasAvailability: false,
@@ -230,14 +230,16 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     await goToDayScreen(user);
     await screen.findByText('Avvisami');
 
-    // Lo stesso giorno appena scoperto vuoto (2026-08-13, gia' selezionato)
-    // e' ora disabilitato nella griglia — nessuna richiesta in piu' e'
-    // stata fatta per saperlo, solo il risultato della selezione stessa.
+    // Un giorno pieno non e' un vicolo cieco da quando esiste la lista
+    // d'attesa: resta cliccabile, solo con un anello invece del
+    // riempimento pieno di un giorno selezionato con disponibilita' vera.
     const dayButton = screen.getByRole('button', { name: 'Giovedì 13 agosto — nessun orario libero' });
-    expect(dayButton).toBeDisabled();
-    // Distinguibile anche senza colore: bordo, non riempimento pieno come
-    // un giorno selezionato con disponibilita' reale.
+    expect(dayButton).toBeEnabled();
     expect(dayButton.className).toContain('border-2');
+
+    // Ritoccare lo stesso giorno gia' selezionato non fa una nuova
+    // richiesta (lo stato non cambia, nessun nuovo effetto).
+    await user.click(dayButton);
     expect(mockGetDayAvailabilityAction).toHaveBeenCalledTimes(1);
   });
 
@@ -290,30 +292,21 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     );
   });
 
-  it('bug corretto: durante il caricamento della disponibilita mensile nessun giorno e cliccabile (mai un lampeggio disponibile→disattivato)', async () => {
-    let resolveMonth: (value: { success: true; availableDayKeys: string[] }) => void = () => {};
-    mockGetMonthAvailabilityAction.mockReturnValue(
-      new Promise((resolve) => {
-        resolveMonth = resolve;
-      })
-    );
+  it('un giorno non passato/non chiuso e gia cliccabile prima ancora che arrivi la disponibilita mensile (nessun blocco in attesa della rete)', async () => {
+    mockGetMonthAvailabilityAction.mockReturnValue(new Promise(() => {})); // mai risolta in questo test
     const user = userEvent.setup();
     await goToDayScreen(user);
     await screen.findByText('11:00');
 
     // 2026-08-15 non e' ne passato ne di chiusura fissa (closedWeekdays=[1,7],
-    // sabato e' aperto): con la vecchia logica sarebbe gia' stato
-    // cliccabile qui, prima ancora di sapere la vera disponibilita'.
-    expect(screen.getByRole('button', { name: 'Sabato 15 agosto' })).toBeDisabled();
-
-    resolveMonth({ success: true, availableDayKeys: ['2026-08-13', '2026-08-15'] });
-
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Sabato 15 agosto' })).toBeEnabled()
-    );
+    // sabato e' aperto): disabilitare in attesa della disponibilita' aveva
+    // senso solo quando un giorno pieno era un vicolo cieco — da quando
+    // esiste la lista d'attesa non lo e' piu', quindi non c'e' piu' nulla
+    // da aspettare per renderlo cliccabile.
+    expect(screen.getByRole('button', { name: 'Sabato 15 agosto' })).toBeEnabled();
   });
 
-  it('un giorno assente dalla disponibilita mensile e disattivato PRIMA di poterci cliccare, senza bisogno di selezionarlo', async () => {
+  it('un giorno assente dalla disponibilita mensile resta cliccabile, solo segnalato come pieno', async () => {
     mockGetMonthAvailabilityAction.mockResolvedValue({
       success: true,
       // 2026-08-14 non e' nell-elenco: nessuno slot libero quel giorno.
@@ -324,10 +317,13 @@ describe('BookingFlow — schermata 2 (agenda del giorno)', () => {
     await screen.findByText('11:00');
 
     const emptyDay = await screen.findByRole('button', { name: 'Venerdì 14 agosto — nessun orario libero' });
-    expect(emptyDay).toBeDisabled();
-    // Nessuna richiesta e' stata fatta per QUEL giorno specifico: lo si
-    // sapeva gia' dalla disponibilita' mensile.
-    expect(mockGetDayAvailabilityAction).not.toHaveBeenCalledWith('svc-taglio', '2026-08-14');
+    expect(emptyDay).toBeEnabled();
+
+    await user.click(emptyDay);
+
+    await waitFor(() =>
+      expect(mockGetDayAvailabilityAction).toHaveBeenCalledWith('svc-taglio', '2026-08-14')
+    );
   });
 
   it('un giorno presente nella disponibilita mensile resta cliccabile', async () => {

@@ -164,6 +164,15 @@ export default function RecuperaPasswordPage() {
         {serverError && <p className="text-sm text-brick">{serverError}</p>}
       </form>
 
+      {/* Generico apposta (vale per chiunque, registrato o no): mai
+          rivelare se un'email e' associata a un account. Serve ai clienti
+          registrati prima che l'email diventasse obbligatoria, che senza
+          email non possono ricevere nessun codice. */}
+      <p className="mt-6 text-sm text-ink/60">
+        Non ti arriva il codice? Controlla nello spam. Se non hai mai inserito un&apos;email nel tuo
+        account, contatta il salone.
+      </p>
+
       <p className="mt-6 text-center text-sm text-ink/60">
         <Link href="/account/login" className="font-medium text-acid hover:text-acid-hover">
           Torna al login

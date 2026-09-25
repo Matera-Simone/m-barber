@@ -115,6 +115,9 @@ export async function requestPasswordResetAction(input: unknown): Promise<Action
     // registrata — solo loggato, mai propagato al cliente.
     try {
       await sendPasswordResetEmail(parsed.data.email, code);
+      // Conferma positiva nei log: senza, "nessun errore" non distingueva
+      // un'email davvero partita da una mai tentata.
+      console.info('Recupero password: codice inviato via email.');
     } catch (err) {
       console.error("Errore nel mandare il codice di recupero via email:", err);
     }

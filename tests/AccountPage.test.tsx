@@ -17,8 +17,10 @@ jest.mock('@/lib/clientSession', () => ({
 }));
 
 const mockGetClientName = jest.fn();
+const mockGetClientEmail = jest.fn();
 jest.mock('@/lib/clients', () => ({
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
+  getClientEmail: (...args: unknown[]) => mockGetClientEmail(...args),
 }));
 
 const mockGetBusiness = jest.fn();
@@ -85,6 +87,13 @@ jest.mock('@/app/components/FreedSlotAlertCard', () => ({
   default: () => <div data-testid="freed-slot-alert-card" />,
 }));
 
+// Il form dentro MissingEmailCard (EmailSettingsForm) importa la Server
+// Action di aggiornamento email: qui conta solo se la card compare o no.
+jest.mock('@/app/components/MissingEmailCard', () => ({
+  __esModule: true,
+  default: () => <div data-testid="missing-email-card" />,
+}));
+
 // AccountPage e' un Server Component async: e' semplicemente una funzione
 // che ritorna una Promise<JSX>, la si puo' awaitare direttamente e
 // renderizzare il risultato, senza bisogno delle macchinerie async di React.
@@ -128,6 +137,7 @@ describe('AccountPage (dashboard cliente)', () => {
     mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
     mockGetBusiness.mockResolvedValue(BUSINESS);
     mockGetClientName.mockResolvedValue(null);
+    mockGetClientEmail.mockResolvedValue('maria@esempio.it');
     mockFindActiveAppointments.mockResolvedValue([]);
     mockFindPastAppointments.mockResolvedValue([]);
     mockListServices.mockResolvedValue([]);
@@ -348,5 +358,20 @@ describe('AccountPage (dashboard cliente)', () => {
     render(await AccountPage());
 
     expect(screen.getByTestId('freed-slot-alert-card')).toBeInTheDocument();
+  });
+
+  it('bug reale prevenuto: senza email mostra l-avviso per aggiungerla, prima che il cliente dimentichi la password', async () => {
+    mockGetClientEmail.mockResolvedValue(null);
+
+    render(await AccountPage());
+
+    expect(screen.getByTestId('missing-email-card')).toBeInTheDocument();
+    expect(mockGetClientEmail).toHaveBeenCalledWith('393664571614');
+  });
+
+  it('con l-email gia impostata non mostra l-avviso', async () => {
+    render(await AccountPage());
+
+    expect(screen.queryByTestId('missing-email-card')).not.toBeInTheDocument();
   });
 });

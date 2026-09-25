@@ -338,6 +338,29 @@ describe('generatePasswordResetCode', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
+  it('bug reale corretto: un-email non trovata lascia una traccia nei log (mascherata), non piu un silenzio totale', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+
+    await generatePasswordResetCode('maria@esempio.it');
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('ma***@esempio.it'));
+    expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining('maria@esempio.it'));
+    warnSpy.mockRestore();
+  });
+
+  it('restituisce null e logga l-errore se la lettura da Supabase fallisce', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockMaybeSingle.mockResolvedValue({ data: null, error: { message: 'JWT issued at future' } });
+
+    const code = await generatePasswordResetCode('maria@esempio.it');
+
+    expect(code).toBeNull();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it('restituisce null se il salvataggio fallisce, senza esplodere', async () => {
     mockMaybeSingle.mockResolvedValue({ data: { password_hash: '$2b$12$hashEsistente' }, error: null });
     mockUpdateEq.mockResolvedValue({ error: { message: 'connessione persa' } });

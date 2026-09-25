@@ -5,10 +5,11 @@ import { subscribeClientToPushAction, unsubscribeClientFromPushAction } from '@/
 import AccountShell from '@/app/components/AccountShell';
 import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
 import FreedSlotAlertCard from '@/app/components/FreedSlotAlertCard';
+import MissingEmailCard from '@/app/components/MissingEmailCard';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
 import { findActiveAppointments, findPastAppointments } from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
-import { getClientName } from '@/lib/clients';
+import { getClientEmail, getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 import {
   formatDayHeader,
@@ -47,8 +48,9 @@ export default async function AccountPage() {
   // usato per visualizzarle.
   const timezone = business?.timezone ?? 'Europe/Rome';
 
-  const [name, appointments, pastAppointments, services] = await Promise.all([
+  const [name, email, appointments, pastAppointments, services] = await Promise.all([
     getClientName(session.phone),
+    getClientEmail(session.phone),
     findActiveAppointments(session.phone),
     findPastAppointments(session.phone, PAST_APPOINTMENTS_LOOKBACK),
     business ? listServices(business.id) : Promise.resolve([]),
@@ -93,6 +95,10 @@ export default async function AccountPage() {
             {business ? `Bentornato da ${business.name}` : 'Bentornato'}
           </p>
         </header>
+
+        {/* In cima, prima degli appuntamenti: e' l'unica cosa in Home che,
+            se ignorata, blocca il cliente fuori dal proprio account. */}
+        {!email && <MissingEmailCard />}
 
         <section className="mt-6 animate-fade-slide-in [animation-delay:60ms]">
           <p className={sectionLabelClassName}>Prossimo appuntamento</p>

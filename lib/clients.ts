@@ -192,10 +192,21 @@ function generateSixDigitCode(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
+// Solo per i log: abbastanza per riconoscere l'indirizzo confrontandolo
+// con quello che il cliente dice di aver scritto, senza lasciare l'email
+// intera nei log di Vercel.
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  return `${local.slice(0, 2)}***@${domain ?? ''}`;
+}
+
 // null sia se l'email non e' associata a nessun account, sia se
 // quell'account non ha ancora una password (solo WhatsApp/chat, mai
 // registrato): il chiamante non deve poter distinguere i due casi — mai
-// rivelare se un'email e' registrata.
+// rivelare se un'email e' registrata. Distinti pero' nei log lato server:
+// un cliente registrato prima che l'email fosse obbligatoria (email NULL)
+// chiedeva il codice e non riceveva nulla, senza nessuna traccia nei log
+// — bug reale in produzione, diagnosticato solo a mano su Supabase.
 export async function generatePasswordResetCode(email: string): Promise<string | null> {
   const { data, error } = await supabase
     .from(CLIENTS_TABLE)
@@ -203,7 +214,18 @@ export async function generatePasswordResetCode(email: string): Promise<string |
     .eq('email', email)
     .maybeSingle();
 
-  if (error || !data?.password_hash) {
+  if (error) {
+    console.error('Errore nel cercare l-email per il recupero password su Supabase:', error);
+    return null;
+  }
+
+  if (!data) {
+    console.warn(`Recupero password: nessun account con email ${maskEmail(email)}, nessun codice inviato.`);
+    return null;
+  }
+
+  if (!data.password_hash) {
+    console.warn(`Recupero password: account con email ${maskEmail(email)} senza password, nessun codice inviato.`);
     return null;
   }
 

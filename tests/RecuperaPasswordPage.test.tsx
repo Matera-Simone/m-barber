@@ -109,4 +109,11 @@ describe('RecuperaPasswordPage', () => {
     expect(await screen.findByText('Codice non valido o scaduto.')).toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
   });
+
+  it('passo 1: indica cosa fare se il codice non arriva (spam, account senza email), per chiunque', () => {
+    render(<RecuperaPasswordPage />);
+
+    expect(screen.getByText(/controlla nello spam/i)).toBeInTheDocument();
+    expect(screen.getByText(/contatta il salone/i)).toBeInTheDocument();
+  });
 });

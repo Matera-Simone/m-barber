@@ -638,6 +638,23 @@ nel profilo, sia cliente sia professionista) e `FreedSlotAlertCard`
 (Home cliente) sono ora due presentazioni diverse sullo stesso stato,
 nessuna delle due logica push duplicata.
 
+Bug reale in produzione, segnalato da piu' clienti ("il codice di
+recupero non mi arriva"): non era lo spam ne' Gmail, ma clienti
+registrati prima che l'email diventasse obbligatoria, con `email` NULL
+su `clients` — `generatePasswordResetCode` non trovava nessuna riga e
+rispondeva comunque "ok" (giusto, mai rivelare se un'email e'
+registrata), senza lasciare nessuna traccia nei log. Diagnosticato solo
+a mano su Supabase. Ora: log lato server distinti (email non trovata,
+account senza password, errore Supabase — prima ignorato in silenzio —,
+codice inviato), con l'email mascherata; avviso `MissingEmailCard` in
+Home cliente per chi non ha ancora l'email (stesso `EmailSettingsForm`
+del profilo); frase generica nella pagina di recupero ("controlla nello
+spam / se non hai mai inserito un'email, contatta il salone"). Per un
+cliente gia' bloccato fuori, la procedura manuale e' azzerare
+`password_hash` (e i campi `reset_code_*`) sulla sua riga, cosi' puo'
+rifare la registrazione con lo stesso numero — mai cancellare la riga,
+che porterebbe via storico e appuntamenti.
+
 ## Prossimi anelli, in ordine
 
 1. Whitelist esplicita e protocollo di escalation come logica vera,

@@ -676,15 +676,12 @@ cliente).
 (`NextAppointmentTicket`, stile carta d'imbarco): stessi dati di prima
 (`findActiveAppointments`), piu' un conto alla rovescia dal vivo
 (`Countdown`, "--" fino al mount per non avere errori di idratazione tra
-orologio server e telefono) e "Aggiungi al calendario". Quest'ultimo e'
-un `<a>` verso una route vera, `app/account/calendario/[id]/route.ts`,
-non un blob generato nel browser: su iOS Safari e' l'unico modo
-affidabile perche' il telefono proponga "Aggiungi al calendario". La
-route riverifica la sessione e che l'appuntamento sia di quel cliente
-(404 altrimenti), e genera il file con `buildIcsEvent` (`lib/icsEvent.ts`,
-nessuna libreria, orari in UTC, promemoria un'ora prima incluso). LOCATION
-e' solo il nome del salone: nessun indirizzo configurato, non inventato.
-Nello stesso ciclo, su richiesta del professionista, `FreedSlotAlertCard`
+orologio server e telefono). Un pulsante "Aggiungi al calendario" (file
+.ics da una route protetta) e' stato aggiunto e poi rimosso su richiesta
+del professionista: su Android Chrome scaricava il file invece di aprire
+il calendario, e un'alternativa con il link di Google Calendar e' stata
+provata in Preview e scartata. Non reintrodurlo senza che sia lui a
+chiederlo. Nello stesso ciclo, su richiesta del professionista, `FreedSlotAlertCard`
 ("Si libera un posto?") e' stata spostata dalla Home al profilo, sotto
 "Notifiche".
 

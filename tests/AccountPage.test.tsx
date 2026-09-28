@@ -369,16 +369,13 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(mockGetClientEmail).toHaveBeenCalledWith('393664571614');
   });
 
-  it('il biglietto del prossimo appuntamento offre "Aggiungi al calendario" verso il file .ics di quell-appuntamento', async () => {
+  it('il biglietto del prossimo appuntamento mostra il conto alla rovescia, senza "Aggiungi al calendario" (rimosso)', async () => {
     mockFindActiveAppointments.mockResolvedValue([appointment({ id: 'appt-42' })]);
 
     render(await AccountPage());
 
-    expect(screen.getByRole('link', { name: /aggiungi al calendario/i })).toHaveAttribute(
-      'href',
-      '/account/calendario/appt-42'
-    );
     expect(screen.getByRole('timer')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /aggiungi al calendario/i })).not.toBeInTheDocument();
   });
 
   it('con l-email gia impostata non mostra l-avviso', async () => {

@@ -17,6 +17,11 @@ jest.mock('@/lib/pushSubscriptions', () => ({
   removeSubscription: (...args: unknown[]) => mockRemoveSubscription(...args),
 }));
 
+const mockListPhonesWithFreedSlotAlertsDisabled = jest.fn();
+jest.mock('@/lib/clients', () => ({
+  listPhonesWithFreedSlotAlertsDisabled: (...args: unknown[]) => mockListPhonesWithFreedSlotAlertsDisabled(...args),
+}));
+
 import { toDayKey } from '@/lib/dateFormat';
 import { broadcastFreedSlot, notifyClientPush, notifyOwnerPush } from '@/lib/webPush';
 
@@ -138,6 +143,35 @@ describe('notifyClientPush', () => {
 
 describe('broadcastFreedSlot', () => {
   const BUSINESS = { id: 'biz-1', timezone: 'Europe/Rome', minNoticeHours: 5 };
+
+  beforeEach(() => {
+    mockListPhonesWithFreedSlotAlertsDisabled.mockResolvedValue(new Set());
+  });
+
+  it('richiesta del professionista: non avvisa chi ha disattivato la coda, pur avendo le notifiche attive', async () => {
+    mockListSubscriptionsForAllClientsOfBusiness.mockResolvedValue([
+      { ...SUBSCRIPTION, phoneNumber: '391111111111' },
+      { endpoint: 'https://push.example.com/def', p256dh: 'p2', auth: 'a2', phoneNumber: '392222222222' },
+    ]);
+    mockListPhonesWithFreedSlotAlertsDisabled.mockResolvedValue(new Set(['391111111111']));
+    mockSendNotification.mockResolvedValue(undefined);
+    const farEnough = new Date(Date.now() + 48 * 3_600_000).toISOString();
+
+    await broadcastFreedSlot(BUSINESS, { serviceName: 'Taglio', startTime: farEnough });
+
+    expect(mockSendNotification).toHaveBeenCalledTimes(1);
+    expect(mockSendNotification.mock.calls[0][0].endpoint).toBe('https://push.example.com/def');
+  });
+
+  it('se non riesce a sapere chi ha disattivato la coda, non avvisa nessuno invece di avvisare tutti', async () => {
+    mockListSubscriptionsForAllClientsOfBusiness.mockResolvedValue([{ ...SUBSCRIPTION, phoneNumber: '391111111111' }]);
+    mockListPhonesWithFreedSlotAlertsDisabled.mockResolvedValue(null);
+    const farEnough = new Date(Date.now() + 48 * 3_600_000).toISOString();
+
+    await broadcastFreedSlot(BUSINESS, { serviceName: 'Taglio', startTime: farEnough });
+
+    expect(mockSendNotification).not.toHaveBeenCalled();
+  });
 
   it('non invia nulla ne interroga le iscrizioni se il preavviso minimo non e piu rispettato', async () => {
     const tooSoon = new Date(Date.now() + 2 * 3_600_000).toISOString();

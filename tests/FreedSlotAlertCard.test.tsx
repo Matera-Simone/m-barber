@@ -12,8 +12,20 @@ import FreedSlotAlertCard from '@/app/components/FreedSlotAlertCard';
 // "subscribed"), non sul boilerplate del Push API gia' coperto li'.
 const mockSubscribeAction = jest.fn();
 const mockUnsubscribeAction = jest.fn();
+const mockSetAlertsAction = jest.fn();
 
 const ORIGINAL_ENV = { ...process.env };
+
+function renderCard({ initialAlertsEnabled = true } = {}) {
+  return render(
+    <FreedSlotAlertCard
+      subscribeAction={mockSubscribeAction}
+      unsubscribeAction={mockUnsubscribeAction}
+      setAlertsAction={mockSetAlertsAction}
+      initialAlertsEnabled={initialAlertsEnabled}
+    />
+  );
+}
 
 function installServiceWorkerMocks({
   existingSubscriptionEndpoint = null as string | null,
@@ -73,9 +85,7 @@ describe('FreedSlotAlertCard', () => {
     Object.defineProperty(window.navigator, 'serviceWorker', { value: undefined, configurable: true });
     Object.defineProperty(window, 'PushManager', { value: undefined, configurable: true });
 
-    const { container } = render(
-      <FreedSlotAlertCard subscribeAction={mockSubscribeAction} unsubscribeAction={mockUnsubscribeAction} />
-    );
+    const { container } = renderCard();
 
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
@@ -84,7 +94,7 @@ describe('FreedSlotAlertCard', () => {
     installServiceWorkerMocks();
     installNotificationMock('default');
 
-    render(<FreedSlotAlertCard subscribeAction={mockSubscribeAction} unsubscribeAction={mockUnsubscribeAction} />);
+    renderCard();
 
     expect(await screen.findByRole('button', { name: 'Mettimi in coda' })).toBeInTheDocument();
   });
@@ -93,7 +103,7 @@ describe('FreedSlotAlertCard', () => {
     installServiceWorkerMocks({ existingSubscriptionEndpoint: 'https://push.example.com/old' });
     installNotificationMock('granted');
 
-    render(<FreedSlotAlertCard subscribeAction={mockSubscribeAction} unsubscribeAction={mockUnsubscribeAction} />);
+    renderCard();
 
     expect(await screen.findByText(/ti avviseremo quando si libera il primo posto disponibile/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mettimi in coda' })).not.toBeInTheDocument();
@@ -105,7 +115,7 @@ describe('FreedSlotAlertCard', () => {
     mockSubscribeAction.mockResolvedValue({ success: true });
     const user = userEvent.setup();
 
-    render(<FreedSlotAlertCard subscribeAction={mockSubscribeAction} unsubscribeAction={mockUnsubscribeAction} />);
+    renderCard();
     await user.click(await screen.findByRole('button', { name: 'Mettimi in coda' }));
 
     await waitFor(() =>
@@ -123,7 +133,7 @@ describe('FreedSlotAlertCard', () => {
     installServiceWorkerMocks();
     installNotificationMock('denied');
 
-    render(<FreedSlotAlertCard subscribeAction={mockSubscribeAction} unsubscribeAction={mockUnsubscribeAction} />);
+    renderCard();
 
     expect(await screen.findByText(/bloccate dal browser/i)).toBeInTheDocument();
   });
@@ -134,10 +144,52 @@ describe('FreedSlotAlertCard', () => {
     mockSubscribeAction.mockResolvedValue({ success: false, error: 'Iscrizione non valida.' });
     const user = userEvent.setup();
 
-    render(<FreedSlotAlertCard subscribeAction={mockSubscribeAction} unsubscribeAction={mockUnsubscribeAction} />);
+    renderCard();
     await user.click(await screen.findByRole('button', { name: 'Mettimi in coda' }));
 
     expect(await screen.findByText('Iscrizione non valida.')).toBeInTheDocument();
     expect(screen.queryByText(/ti avviseremo quando si libera/i)).not.toBeInTheDocument();
+  });
+
+  it('richiesta del professionista: "Non avvisarmi più" esce dalla coda senza toccare l-iscrizione push (serve ai promemoria)', async () => {
+    const { mockUnsubscribe } = installServiceWorkerMocks({ existingSubscriptionEndpoint: 'https://push.example.com/old' });
+    installNotificationMock('granted');
+    mockSetAlertsAction.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+
+    renderCard();
+    await user.click(await screen.findByRole('button', { name: 'Non avvisarmi più' }));
+
+    expect(await screen.findByRole('button', { name: 'Mettimi in coda' })).toBeInTheDocument();
+    expect(mockSetAlertsAction).toHaveBeenCalledWith(false);
+    expect(mockUnsubscribe).not.toHaveBeenCalled();
+    expect(mockUnsubscribeAction).not.toHaveBeenCalled();
+  });
+
+  it('con notifiche attive ma coda disattivata, mostra "Mettimi in coda" e lo riattiva senza reiscriversi', async () => {
+    const { mockSubscribe } = installServiceWorkerMocks({ existingSubscriptionEndpoint: 'https://push.example.com/old' });
+    installNotificationMock('granted');
+    mockSetAlertsAction.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+
+    renderCard({ initialAlertsEnabled: false });
+    await user.click(await screen.findByRole('button', { name: 'Mettimi in coda' }));
+
+    expect(await screen.findByText(/ti avviseremo quando si libera/i)).toBeInTheDocument();
+    expect(mockSetAlertsAction).toHaveBeenCalledWith(true);
+    expect(mockSubscribe).not.toHaveBeenCalled();
+  });
+
+  it('se il salvataggio della scelta fallisce, resta in coda e mostra l-errore invece di fingere di aver disattivato', async () => {
+    installServiceWorkerMocks({ existingSubscriptionEndpoint: 'https://push.example.com/old' });
+    installNotificationMock('granted');
+    mockSetAlertsAction.mockResolvedValue({ success: false, error: 'Non sono riuscito a salvare la scelta, riprova.' });
+    const user = userEvent.setup();
+
+    renderCard();
+    await user.click(await screen.findByRole('button', { name: 'Non avvisarmi più' }));
+
+    expect(await screen.findByText('Non sono riuscito a salvare la scelta, riprova.')).toBeInTheDocument();
+    expect(screen.getByText(/ti avviseremo quando si libera/i)).toBeInTheDocument();
   });
 });

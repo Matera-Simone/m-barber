@@ -5,7 +5,9 @@ const mockDeleteClient = jest.fn();
 const mockGeneratePasswordResetCode = jest.fn();
 const mockCompletePasswordReset = jest.fn();
 const mockUpdateClientEmail = jest.fn();
+const mockSetFreedSlotAlertsEnabled = jest.fn();
 jest.mock('@/lib/clients', () => ({
+  setFreedSlotAlertsEnabled: (...args: unknown[]) => mockSetFreedSlotAlertsEnabled(...args),
   registerClient: (...args: unknown[]) => mockRegisterClient(...args),
   verifyClientPassword: (...args: unknown[]) => mockVerifyClientPassword(...args),
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
@@ -120,6 +122,7 @@ import {
   registerClientAction,
   requestPasswordResetAction,
   resetClientPasswordAction,
+  setFreedSlotAlertsAction,
   subscribeClientToPushAction,
   unsubscribeClientFromPushAction,
   updateClientEmailAction,
@@ -652,6 +655,43 @@ describe('subscribeClientToPushAction', () => {
       endpoint: 'https://push.example.com/1',
       keys: { p256dh: 'p', auth: 'a' },
     });
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+  });
+});
+
+describe('setFreedSlotAlertsAction', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rifiuta senza sessione valida, senza toccare la preferenza', async () => {
+    mockCookieGet.mockReturnValue(undefined);
+    mockVerifyClientSessionToken.mockResolvedValue(null);
+
+    const result = await setFreedSlotAlertsAction(false);
+
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(mockSetFreedSlotAlertsEnabled).not.toHaveBeenCalled();
+  });
+
+  it('salva la preferenza sul numero della sessione, mai uno passato dal client', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockSetFreedSlotAlertsEnabled.mockResolvedValue(true);
+
+    const result = await setFreedSlotAlertsAction(false);
+
+    expect(result).toEqual({ success: true });
+    expect(mockSetFreedSlotAlertsEnabled).toHaveBeenCalledWith('393664571614', false);
+  });
+
+  it('restituisce un errore se il salvataggio fallisce', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockSetFreedSlotAlertsEnabled.mockResolvedValue(false);
+
+    const result = await setFreedSlotAlertsAction(true);
 
     expect(result).toEqual({ success: false, error: expect.any(String) });
   });

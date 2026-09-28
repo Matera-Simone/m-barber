@@ -22,6 +22,61 @@ export async function getClientName(phoneNumber: string): Promise<string | null>
   return data?.name ?? null;
 }
 
+// Preferenza "avvisami quando si libera un posto" (colonna
+// clients.freed_slot_alerts, default true): separata dall'iscrizione push
+// perche' quella stessa iscrizione serve anche ai promemoria appuntamento.
+// Disattivare la coda non deve spegnere i promemoria, e non potrebbe
+// comunque passare dall'iscrizione: usePushSubscription la riattiva da
+// solo se il permesso del browser e' ancora concesso. true anche su
+// errore o riga mancante: e' il default della colonna, solo lo stato
+// mostrato in Home, mai usato per decidere un invio (per quello vedi
+// listPhonesWithFreedSlotAlertsDisabled).
+export async function getFreedSlotAlertsEnabled(phoneNumber: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from(CLIENTS_TABLE)
+    .select('freed_slot_alerts')
+    .eq('phone_number', phoneNumber)
+    .maybeSingle();
+
+  if (error) {
+    console.error('Errore nel caricare la preferenza "posto liberato" da Supabase:', error);
+    return true;
+  }
+
+  return data?.freed_slot_alerts ?? true;
+}
+
+export async function setFreedSlotAlertsEnabled(phoneNumber: string, enabled: boolean): Promise<boolean> {
+  const { error } = await supabase
+    .from(CLIENTS_TABLE)
+    .update({ freed_slot_alerts: enabled, updated_at: new Date().toISOString() })
+    .eq('phone_number', phoneNumber);
+
+  if (error) {
+    console.error('Errore nel salvare la preferenza "posto liberato" su Supabase:', error);
+    return false;
+  }
+  return true;
+}
+
+// null (non un Set vuoto) se la lettura fallisce: il chiamante
+// (broadcastFreedSlot) non deve mai scambiare un errore per "nessuno ha
+// disattivato", altrimenti avviserebbe proprio chi ha chiesto di non
+// esserlo — il motivo per cui questa preferenza esiste.
+export async function listPhonesWithFreedSlotAlertsDisabled(): Promise<Set<string> | null> {
+  const { data, error } = await supabase
+    .from(CLIENTS_TABLE)
+    .select('phone_number')
+    .eq('freed_slot_alerts', false);
+
+  if (error) {
+    console.error('Errore nel caricare chi ha disattivato gli avvisi "posto liberato" da Supabase:', error);
+    return null;
+  }
+
+  return new Set((data ?? []).map((row: { phone_number: string }) => row.phone_number));
+}
+
 // null sia se il numero non ha ancora una riga, sia se non ha ancora
 // impostato un'email (i clienti registrati prima che diventasse
 // obbligatoria) — usata dal profilo per mostrare lo stato attuale e

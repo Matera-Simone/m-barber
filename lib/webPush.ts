@@ -1,5 +1,6 @@
 import webpush from 'web-push';
 import { hasEnoughNotice } from './calendar';
+import { listPhonesWithFreedSlotAlertsDisabled } from './clients';
 import { formatOwnerDateTime, toDayKey } from './dateFormat';
 import {
   listSubscriptionsForAllClientsOfBusiness,
@@ -113,7 +114,16 @@ export async function broadcastFreedSlot(
 ): Promise<void> {
   if (!hasEnoughNotice(freed.startTime, business.minNoticeHours)) return;
 
-  const subscriptions = await listSubscriptionsForAllClientsOfBusiness(business.id);
+  const allSubscriptions = await listSubscriptionsForAllClientsOfBusiness(business.id);
+  if (allSubscriptions.length === 0) return;
+
+  // Chi ha disattivato la coda (clients.freed_slot_alerts) resta iscritto
+  // per i promemoria, ma non riceve questo avviso. Se non riusciamo a
+  // sapere chi l'ha disattivata, non avvisiamo nessuno: meglio un avviso
+  // perso che uno mandato a chi ha chiesto di non riceverlo.
+  const optedOut = await listPhonesWithFreedSlotAlertsDisabled();
+  if (!optedOut) return;
+  const subscriptions = allSubscriptions.filter((s) => !optedOut.has(s.phoneNumber));
   if (subscriptions.length === 0) return;
 
   const dayKey = toDayKey(new Date(freed.startTime), business.timezone);

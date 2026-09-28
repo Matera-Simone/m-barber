@@ -122,12 +122,20 @@ export async function listSubscriptionsForPhone(phoneNumber: string): Promise<St
 // numero di telefono valorizzato appartiene a un cliente. business_id
 // filtrato per lo stesso motivo gia' documentato li' — bug reale gia'
 // successo in passato per la mancanza di questo filtro.
+// Il numero viene restituito insieme all'iscrizione per permettere a
+// broadcastFreedSlot di escludere chi ha disattivato gli avvisi "posto
+// liberato" (clients.freed_slot_alerts) pur avendo le notifiche attive
+// per i promemoria.
+export interface ClientPushSubscription extends StoredPushSubscription {
+  phoneNumber: string;
+}
+
 export async function listSubscriptionsForAllClientsOfBusiness(
   businessId: string
-): Promise<StoredPushSubscription[]> {
+): Promise<ClientPushSubscription[]> {
   const { data, error } = await supabase
     .from(PUSH_SUBSCRIPTIONS_TABLE)
-    .select('endpoint, p256dh, auth')
+    .select('endpoint, p256dh, auth, phone_number')
     .eq('business_id', businessId)
     .not('phone_number', 'is', null);
 
@@ -135,5 +143,12 @@ export async function listSubscriptionsForAllClientsOfBusiness(
     console.error('Errore nel caricare le iscrizioni push dei clienti da Supabase:', error);
     return [];
   }
-  return data ?? [];
+  return (data ?? []).map(
+    (row: { endpoint: string; p256dh: string; auth: string; phone_number: string }) => ({
+      endpoint: row.endpoint,
+      p256dh: row.p256dh,
+      auth: row.auth,
+      phoneNumber: row.phone_number,
+    })
+  );
 }

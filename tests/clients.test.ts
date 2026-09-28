@@ -36,7 +36,10 @@ import {
   generatePasswordResetCode,
   getClientEmail,
   getClientName,
+  getFreedSlotAlertsEnabled,
+  listPhonesWithFreedSlotAlertsDisabled,
   registerClient,
+  setFreedSlotAlertsEnabled,
   updateClientEmail,
   upsertClientName,
   verifyClientPassword,
@@ -295,6 +298,46 @@ describe('deleteClient', () => {
     const ok = await deleteClient('391234567890');
 
     expect(ok).toBe(false);
+  });
+});
+
+describe('preferenza "avvisami quando si libera un posto"', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('getFreedSlotAlertsEnabled legge la colonna, con default true se la riga non c-e', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({ data: { freed_slot_alerts: false }, error: null });
+    expect(await getFreedSlotAlertsEnabled('391234567890')).toBe(false);
+
+    mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    expect(await getFreedSlotAlertsEnabled('391234567890')).toBe(true);
+  });
+
+  it('setFreedSlotAlertsEnabled aggiorna solo la riga di quel numero', async () => {
+    mockUpdateEq.mockResolvedValue({ error: null });
+
+    const ok = await setFreedSlotAlertsEnabled('391234567890', false);
+
+    expect(ok).toBe(true);
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ freed_slot_alerts: false }));
+    expect(mockUpdateEq).toHaveBeenCalledWith('phone_number', '391234567890');
+  });
+
+  it('listPhonesWithFreedSlotAlertsDisabled restituisce i numeri che hanno disattivato', async () => {
+    mockEq.mockReturnValueOnce(Promise.resolve({ data: [{ phone_number: '391111111111' }], error: null }));
+
+    const phones = await listPhonesWithFreedSlotAlertsDisabled();
+
+    expect(phones).toEqual(new Set(['391111111111']));
+    expect(mockEq).toHaveBeenCalledWith('freed_slot_alerts', false);
+  });
+
+  it('bug da prevenire: se la lettura fallisce restituisce null, mai un insieme vuoto (che vorrebbe dire "avvisa tutti")', async () => {
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+    mockEq.mockReturnValueOnce(Promise.resolve({ data: null, error: { message: 'column does not exist' } }));
+
+    expect(await listPhonesWithFreedSlotAlertsDisabled()).toBeNull();
   });
 });
 

@@ -655,6 +655,23 @@ cliente gia' bloccato fuori, la procedura manuale e' azzerare
 rifare la registrazione con lo stesso numero — mai cancellare la riga,
 che porterebbe via storico e appuntamenti.
 
+"Mettimi in coda" ora si puo' disattivare ("Non avvisarmi più" su
+`FreedSlotAlertCard`), su richiesta del professionista: prima, una volta
+in coda, gli avvisi arrivavano per sempre. Non passa dall'iscrizione
+push, per due motivi: la stessa iscrizione serve ai promemoria
+appuntamento (disattivarla li spegnerebbe), e `usePushSubscription` la
+riattiva da solo se il permesso del browser e' ancora concesso. Serve
+invece una preferenza per cliente, colonna `clients.freed_slot_alerts`
+(default `true`, nessun cambiamento per chi e' gia' in coda), letta da
+`broadcastFreedSlot`, che salta chi l'ha disattivata. Se quella lettura
+fallisce, non avvisa nessuno (meglio un avviso perso che uno mandato a
+chi ha chiesto di non riceverlo). Colonna da creare a mano su Supabase
+prima del deploy: `alter table clients add column if not exists
+freed_slot_alerts boolean not null default true;` — stesso rischio gia'
+successo con `reset_code_expires_at` se l'SQL non viene davvero eseguito
+(qui il broadcast si fermerebbe per tutti, senza errori visibili al
+cliente).
+
 ## Prossimi anelli, in ordine
 
 1. Whitelist esplicita e protocollo di escalation come logica vera,

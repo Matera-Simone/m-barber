@@ -172,13 +172,13 @@ describe('listSubscriptionsForAllClientsOfBusiness', () => {
   it('restituisce le iscrizioni di tutti i clienti del business, escludendo quella del professionista (phone_number nullo)', async () => {
     mockSelectEq.mockReturnValue({ not: mockNot });
     mockNot.mockResolvedValue({
-      data: [{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }],
+      data: [{ endpoint: 'e1', p256dh: 'p1', auth: 'a1', phone_number: '391111111111' }],
       error: null,
     });
 
     const result = await listSubscriptionsForAllClientsOfBusiness('biz-1');
 
-    expect(result).toEqual([{ endpoint: 'e1', p256dh: 'p1', auth: 'a1' }]);
+    expect(result).toEqual([{ endpoint: 'e1', p256dh: 'p1', auth: 'a1', phoneNumber: '391111111111' }]);
     expect(mockSelectEq).toHaveBeenCalledWith('business_id', 'biz-1');
     expect(mockNot).toHaveBeenCalledWith('phone_number', 'is', null);
   });

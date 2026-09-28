@@ -18,6 +18,7 @@ import {
   generatePasswordResetCode,
   getClientName,
   registerClient,
+  setFreedSlotAlertsEnabled,
   updateClientEmail,
   verifyClientPassword,
 } from '@/lib/clients';
@@ -379,6 +380,22 @@ export async function subscribeClientToPushAction(subscriptionJson: unknown): Pr
   const ok = await saveSubscription(business.id, subscription, phone);
   if (!ok) {
     return { success: false, error: "Errore nel salvare l'iscrizione. Riprova." };
+  }
+  return { success: true };
+}
+
+// "Mettimi in coda" / "Non avvisarmi più" in Home (FreedSlotAlertCard):
+// solo la preferenza sul cliente, l'iscrizione push resta com'e' (serve
+// anche ai promemoria). Telefono sempre dalla sessione verificata.
+export async function setFreedSlotAlertsAction(enabled: boolean): Promise<ActionResult> {
+  const phone = await requireClientPhone();
+  if (!phone) {
+    return { success: false, error: 'Sessione scaduta, accedi di nuovo.' };
+  }
+
+  const ok = await setFreedSlotAlertsEnabled(phone, enabled === true);
+  if (!ok) {
+    return { success: false, error: 'Non sono riuscito a salvare la scelta, riprova.' };
   }
   return { success: true };
 }

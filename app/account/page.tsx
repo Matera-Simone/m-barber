@@ -1,7 +1,11 @@
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { subscribeClientToPushAction, unsubscribeClientFromPushAction } from '@/app/account/actions';
+import {
+  setFreedSlotAlertsAction,
+  subscribeClientToPushAction,
+  unsubscribeClientFromPushAction,
+} from '@/app/account/actions';
 import AccountShell from '@/app/components/AccountShell';
 import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
 import FreedSlotAlertCard from '@/app/components/FreedSlotAlertCard';
@@ -9,7 +13,7 @@ import MissingEmailCard from '@/app/components/MissingEmailCard';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
 import { findActiveAppointments, findPastAppointments } from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
-import { getClientEmail, getClientName } from '@/lib/clients';
+import { getClientEmail, getClientName, getFreedSlotAlertsEnabled } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
 import {
   formatDayHeader,
@@ -48,9 +52,10 @@ export default async function AccountPage() {
   // usato per visualizzarle.
   const timezone = business?.timezone ?? 'Europe/Rome';
 
-  const [name, email, appointments, pastAppointments, services] = await Promise.all([
+  const [name, email, freedSlotAlertsEnabled, appointments, pastAppointments, services] = await Promise.all([
     getClientName(session.phone),
     getClientEmail(session.phone),
+    getFreedSlotAlertsEnabled(session.phone),
     findActiveAppointments(session.phone),
     findPastAppointments(session.phone, PAST_APPOINTMENTS_LOOKBACK),
     business ? listServices(business.id) : Promise.resolve([]),
@@ -173,6 +178,8 @@ export default async function AccountPage() {
         <FreedSlotAlertCard
           subscribeAction={subscribeClientToPushAction}
           unsubscribeAction={unsubscribeClientFromPushAction}
+          setAlertsAction={setFreedSlotAlertsAction}
+          initialAlertsEnabled={freedSlotAlertsEnabled}
         />
 
         <section className="mt-8 animate-fade-slide-in [animation-delay:140ms]">

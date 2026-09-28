@@ -21,6 +21,7 @@ const mockGetClientEmail = jest.fn();
 jest.mock('@/lib/clients', () => ({
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
   getClientEmail: (...args: unknown[]) => mockGetClientEmail(...args),
+  getFreedSlotAlertsEnabled: () => Promise.resolve(true),
 }));
 
 const mockGetBusiness = jest.fn();
@@ -44,6 +45,7 @@ jest.mock('@/lib/services', () => ({
 // prop a FreedSlotAlertCard, gia' mockato sotto): un doppio basta a far
 // risolvere l'import senza tirare dentro lib/pushSubscriptions/lib/supabase.
 jest.mock('@/app/account/actions', () => ({
+  setFreedSlotAlertsAction: jest.fn(),
   subscribeClientToPushAction: jest.fn(),
   unsubscribeClientFromPushAction: jest.fn(),
 }));

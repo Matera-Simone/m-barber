@@ -21,7 +21,6 @@ const mockGetClientEmail = jest.fn();
 jest.mock('@/lib/clients', () => ({
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
   getClientEmail: (...args: unknown[]) => mockGetClientEmail(...args),
-  getFreedSlotAlertsEnabled: () => Promise.resolve(true),
 }));
 
 const mockGetBusiness = jest.fn();
@@ -41,11 +40,10 @@ jest.mock('@/lib/services', () => ({
   listServices: (...args: unknown[]) => mockListServices(...args),
 }));
 
-// Le Server Action del profilo cliente non servono qui (solo passate come
-// prop a FreedSlotAlertCard, gia' mockato sotto): un doppio basta a far
-// risolvere l'import senza tirare dentro lib/pushSubscriptions/lib/supabase.
+// Le Server Action del cliente non servono qui: un doppio basta a far
+// risolvere un eventuale import (anche transitivo) senza tirare dentro
+// lib/pushSubscriptions/lib/supabase.
 jest.mock('@/app/account/actions', () => ({
-  setFreedSlotAlertsAction: jest.fn(),
   subscribeClientToPushAction: jest.fn(),
   unsubscribeClientFromPushAction: jest.fn(),
 }));
@@ -356,10 +354,10 @@ describe('AccountPage (dashboard cliente)', () => {
     expect(screen.queryByText('Ultimo appuntamento')).not.toBeInTheDocument();
   });
 
-  it('mostra la card per attivare la notifica "si e liberato un posto"', async () => {
+  it('richiesta del professionista: la card "si e liberato un posto" non sta piu in Home (spostata nel profilo)', async () => {
     render(await AccountPage());
 
-    expect(screen.getByTestId('freed-slot-alert-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('freed-slot-alert-card')).not.toBeInTheDocument();
   });
 
   it('bug reale prevenuto: senza email mostra l-avviso per aggiungerla, prima che il cliente dimentichi la password', async () => {
@@ -369,6 +367,18 @@ describe('AccountPage (dashboard cliente)', () => {
 
     expect(screen.getByTestId('missing-email-card')).toBeInTheDocument();
     expect(mockGetClientEmail).toHaveBeenCalledWith('393664571614');
+  });
+
+  it('il biglietto del prossimo appuntamento offre "Aggiungi al calendario" verso il file .ics di quell-appuntamento', async () => {
+    mockFindActiveAppointments.mockResolvedValue([appointment({ id: 'appt-42' })]);
+
+    render(await AccountPage());
+
+    expect(screen.getByRole('link', { name: /aggiungi al calendario/i })).toHaveAttribute(
+      'href',
+      '/account/calendario/appt-42'
+    );
+    expect(screen.getByRole('timer')).toBeInTheDocument();
   });
 
   it('con l-email gia impostata non mostra l-avviso', async () => {

@@ -102,6 +102,28 @@ const config: Config = {
           '0%': { opacity: '0', transform: 'translateY(8px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        // Biglietto del prossimo appuntamento (NextAppointmentTicket): un
+        // riflesso di luce che attraversa la card una sola volta al primo
+        // paint, come la carta lucida di un biglietto vero — mai in loop.
+        'ticket-shine': {
+          '0%': { transform: 'translateX(-150%) skewX(-20deg)' },
+          '100%': { transform: 'translateX(350%) skewX(-20deg)' },
+        },
+        // Ingresso del biglietto: sale inclinato in 3D (come un biglietto
+        // appena uscito dalla stampante che si appoggia sul tavolo),
+        // supera di poco la posizione finale e si assesta. perspective()
+        // dentro il transform stesso: senza, il rotateX sembrerebbe solo
+        // uno schiacciamento piatto, e non serve un contenitore in piu'.
+        'ticket-in': {
+          '0%': { opacity: '0', transform: 'perspective(900px) translateY(28px) rotateX(24deg) scale(0.94)' },
+          '60%': { opacity: '1', transform: 'perspective(900px) translateY(-4px) rotateX(-3deg) scale(1.01)' },
+          '100%': { opacity: '1', transform: 'perspective(900px) translateY(0) rotateX(0) scale(1)' },
+        },
+        // Cifra del countdown (Countdown) che "scatta" a ogni cambio.
+        'digit-in': {
+          '0%': { opacity: '0', transform: 'translateY(-35%)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
       },
       animation: {
         'pulse-dot': 'pulse-dot 2.5s ease-in-out infinite',
@@ -109,6 +131,10 @@ const config: Config = {
         'row-exit': 'row-exit 1.8s ease-in',
         'confirm-glow': 'confirm-glow 1.8s ease-out',
         'fade-slide-in': 'fade-slide-in 0.4s ease-out both',
+        'ticket-in': 'ticket-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) both',
+        // Parte dopo che il biglietto si e' assestato (ticket-in), non insieme.
+        'ticket-shine': 'ticket-shine 1.4s ease-out 0.9s both',
+        'digit-in': 'digit-in 0.25s ease-out',
       },
     },
   },

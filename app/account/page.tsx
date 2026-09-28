@@ -1,27 +1,16 @@
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import {
-  setFreedSlotAlertsAction,
-  subscribeClientToPushAction,
-  unsubscribeClientFromPushAction,
-} from '@/app/account/actions';
 import AccountShell from '@/app/components/AccountShell';
 import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
-import FreedSlotAlertCard from '@/app/components/FreedSlotAlertCard';
 import MissingEmailCard from '@/app/components/MissingEmailCard';
+import NextAppointmentTicket from '@/app/components/NextAppointmentTicket';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
 import { findActiveAppointments, findPastAppointments } from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
-import { getClientEmail, getClientName, getFreedSlotAlertsEnabled } from '@/lib/clients';
+import { getClientEmail, getClientName } from '@/lib/clients';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
-import {
-  formatDayHeader,
-  formatLocalDateTime,
-  formatRelativeDayLabel,
-  formatTimeOnly,
-  toDayKey,
-} from '@/lib/dateFormat';
+import { formatLocalDateTime, formatRelativeDayLabel, toDayKey } from '@/lib/dateFormat';
 import { findServiceByName, pickRecentServices } from '@/lib/recentServices';
 import { listServices } from '@/lib/services';
 
@@ -52,10 +41,9 @@ export default async function AccountPage() {
   // usato per visualizzarle.
   const timezone = business?.timezone ?? 'Europe/Rome';
 
-  const [name, email, freedSlotAlertsEnabled, appointments, pastAppointments, services] = await Promise.all([
+  const [name, email, appointments, pastAppointments, services] = await Promise.all([
     getClientName(session.phone),
     getClientEmail(session.phone),
-    getFreedSlotAlertsEnabled(session.phone),
     findActiveAppointments(session.phone),
     findPastAppointments(session.phone, PAST_APPOINTMENTS_LOOKBACK),
     business ? listServices(business.id) : Promise.resolve([]),
@@ -119,31 +107,12 @@ export default async function AccountPage() {
               </Link>
             </div>
           ) : (
-            <div className="mt-2 rounded-2xl border border-acid/30 bg-surface p-5 shadow-lg shadow-black/20">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-xl">
-                    <ServiceIllustration name={next.serviceName} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-heading text-xl leading-tight text-ink">{next.serviceName}</p>
-                    <p className="mt-1 text-sm uppercase tracking-wide text-ink/70">
-                      {formatDayHeader(toDayKey(new Date(next.startTime), timezone), timezone)}
-                    </p>
-                    <p className="mt-1 font-mono text-3xl text-ink">
-                      {formatTimeOnly(next.startTime, timezone)}
-                    </p>
-                  </div>
-                </div>
-                <AppointmentCancelButton appointmentId={next.id} />
-              </div>
-
-              {relativeLabel && (
-                <span className="mt-4 inline-block rounded-full bg-acid px-2.5 py-0.5 text-xs font-medium text-black">
-                  {relativeLabel}
-                </span>
-              )}
-            </div>
+            <NextAppointmentTicket
+              appointment={next}
+              timezone={timezone}
+              businessName={business?.name ?? null}
+              relativeLabel={relativeLabel}
+            />
           )}
         </section>
 
@@ -174,13 +143,6 @@ export default async function AccountPage() {
             </div>
           </section>
         )}
-
-        <FreedSlotAlertCard
-          subscribeAction={subscribeClientToPushAction}
-          unsubscribeAction={unsubscribeClientFromPushAction}
-          setAlertsAction={setFreedSlotAlertsAction}
-          initialAlertsEnabled={freedSlotAlertsEnabled}
-        />
 
         <section className="mt-8 animate-fade-slide-in [animation-delay:140ms]">
           <p className={sectionLabelClassName}>Prenota di nuovo</p>

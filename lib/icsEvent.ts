@@ -24,6 +24,30 @@ function escapeIcsText(text: string): string {
   return text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 }
 
+// Stesso titolo per il file .ics e per il link Google Calendar: un solo
+// posto dove vive, cosi' i due non divergono.
+export function appointmentCalendarTitle(serviceName: string, businessName: string | null): string {
+  return businessName ? `${serviceName} · ${businessName}` : serviceName;
+}
+
+// Link "crea evento" di Google Calendar, gia' compilato. Serve su Android:
+// Chrome non passa un file .ics al calendario, lo scarica e basta
+// (verificato dal professionista su un telefono reale), mentre questo
+// link apre direttamente la schermata dell'evento. Stessi orari UTC del
+// file .ics.
+export function buildGoogleCalendarUrl(input: Omit<IcsEventInput, 'uid'>): string {
+  const start = new Date(input.startTime);
+  const end = new Date(start.getTime() + input.durationMinutes * 60_000);
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: input.title,
+    dates: `${toIcsUtc(start)}/${toIcsUtc(end)}`,
+  });
+  if (input.location) params.set('location', input.location);
+  if (input.description) params.set('details', input.description);
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
 export function buildIcsEvent(input: IcsEventInput): string {
   const start = new Date(input.startTime);
   const end = new Date(start.getTime() + input.durationMinutes * 60_000);

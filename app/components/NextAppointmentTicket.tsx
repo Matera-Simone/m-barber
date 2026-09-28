@@ -1,9 +1,10 @@
-import { CalendarPlus } from 'lucide-react';
+import AddToCalendarButton from '@/app/components/AddToCalendarButton';
 import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
 import Countdown from '@/app/components/Countdown';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
 import type { AppointmentRecord } from '@/lib/appointments';
 import { formatDayHeader, formatTimeOnly, toDayKey } from '@/lib/dateFormat';
+import { appointmentCalendarTitle, buildGoogleCalendarUrl } from '@/lib/icsEvent';
 
 interface NextAppointmentTicketProps {
   appointment: AppointmentRecord;
@@ -88,15 +89,15 @@ export default function NextAppointmentTicket({
         <p className="mb-2 text-[10px] font-medium uppercase tracking-widest text-ink/50">Mancano</p>
         <Countdown startTime={appointment.startTime} />
 
-        {/* <a> vero verso la route .ics (non un bottone con JS): su iOS e'
-            il modo in cui il telefono propone "Aggiungi al calendario". */}
-        <a
-          href={`/account/calendario/${appointment.id}`}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-acid/40 px-4 py-2.5 text-sm font-medium text-acid transition-colors hover:bg-acid/10 active:scale-[0.98]"
-        >
-          <CalendarPlus className="h-4 w-4" aria-hidden="true" />
-          Aggiungi al calendario
-        </a>
+        <AddToCalendarButton
+          icsHref={`/account/calendario/${appointment.id}`}
+          googleCalendarUrl={buildGoogleCalendarUrl({
+            title: appointmentCalendarTitle(appointment.serviceName, businessName),
+            startTime: appointment.startTime,
+            durationMinutes: appointment.durationMinutes,
+            location: businessName ?? undefined,
+          })}
+        />
       </div>
     </div>
   );

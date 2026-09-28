@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { findActiveAppointments } from '@/lib/appointments';
 import { getBusiness } from '@/lib/businesses';
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from '@/lib/clientSession';
-import { buildIcsEvent } from '@/lib/icsEvent';
+import { appointmentCalendarTitle, buildIcsEvent } from '@/lib/icsEvent';
 
 /**
  * "Aggiungi al calendario" dal biglietto del prossimo appuntamento: un
@@ -36,7 +36,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 
   const ics = buildIcsEvent({
     uid: `${appointment.id}@m-barber`,
-    title: businessName ? `${appointment.serviceName} · ${businessName}` : appointment.serviceName,
+    title: appointmentCalendarTitle(appointment.serviceName, businessName),
     startTime: appointment.startTime,
     durationMinutes: appointment.durationMinutes,
     location: businessName ?? undefined,

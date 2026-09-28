@@ -1,4 +1,38 @@
-import { buildIcsEvent } from '@/lib/icsEvent';
+import { appointmentCalendarTitle, buildGoogleCalendarUrl, buildIcsEvent } from '@/lib/icsEvent';
+
+describe('appointmentCalendarTitle', () => {
+  it('unisce servizio e salone, e senza salone non inventa un nome', () => {
+    expect(appointmentCalendarTitle('Taglio', 'M-Barber')).toBe('Taglio · M-Barber');
+    expect(appointmentCalendarTitle('Taglio', null)).toBe('Taglio');
+  });
+});
+
+describe('buildGoogleCalendarUrl', () => {
+  it('bug reale (Android scaricava il file): link Google Calendar gia compilato, stessi orari UTC del file .ics', () => {
+    const url = new URL(
+      buildGoogleCalendarUrl({
+        title: 'Taglio · M-Barber',
+        startTime: '2026-10-02T13:30:00.000Z',
+        durationMinutes: 30,
+        location: 'M-Barber',
+      })
+    );
+
+    expect(url.origin + url.pathname).toBe('https://calendar.google.com/calendar/render');
+    expect(url.searchParams.get('action')).toBe('TEMPLATE');
+    expect(url.searchParams.get('text')).toBe('Taglio · M-Barber');
+    expect(url.searchParams.get('dates')).toBe('20261002T133000Z/20261002T140000Z');
+    expect(url.searchParams.get('location')).toBe('M-Barber');
+  });
+
+  it('senza location non aggiunge il parametro', () => {
+    const url = new URL(
+      buildGoogleCalendarUrl({ title: 'Taglio', startTime: '2026-10-02T13:30:00.000Z', durationMinutes: 30 })
+    );
+
+    expect(url.searchParams.has('location')).toBe(false);
+  });
+});
 
 describe('buildIcsEvent', () => {
   const BASE = {

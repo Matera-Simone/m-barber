@@ -1,4 +1,3 @@
-import { CalendarPlus } from 'lucide-react';
 import AppointmentCancelButton from '@/app/components/AppointmentCancelButton';
 import Countdown from '@/app/components/Countdown';
 import ServiceIllustration from '@/app/components/ServiceIllustration';
@@ -15,8 +14,8 @@ interface NextAppointmentTicketProps {
 /**
  * "Prossimo appuntamento" in Home cliente, disegnato come un biglietto
  * (carta d'imbarco): parte alta con servizio e orario, perforazione, e
- * una matrice con il conto alla rovescia dal vivo e "Aggiungi al
- * calendario". Server Component: solo Countdown (orologio) e
+ * una matrice con il conto alla rovescia dal vivo. Server Component:
+ * solo Countdown (orologio) e
  * AppointmentCancelButton sono client, il resto arriva gia' renderizzato.
  * Stessi dati di prima (findActiveAppointments), nessun dato nuovo o
  * inventato: se il nome del salone non e' disponibile, l'intestazione
@@ -87,16 +86,6 @@ export default function NextAppointmentTicket({
       <div className="px-5 pb-5 pt-3">
         <p className="mb-2 text-[10px] font-medium uppercase tracking-widest text-ink/50">Mancano</p>
         <Countdown startTime={appointment.startTime} />
-
-        {/* <a> vero verso la route .ics (non un bottone con JS): su iOS e'
-            il modo in cui il telefono propone "Aggiungi al calendario". */}
-        <a
-          href={`/account/calendario/${appointment.id}`}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-acid/40 px-4 py-2.5 text-sm font-medium text-acid transition-colors hover:bg-acid/10 active:scale-[0.98]"
-        >
-          <CalendarPlus className="h-4 w-4" aria-hidden="true" />
-          Aggiungi al calendario
-        </a>
       </div>
     </div>
   );

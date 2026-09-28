@@ -12,13 +12,12 @@ interface FreedSlotAlertCardProps {
 }
 
 /**
- * Card nella Home cliente per attivare la notifica broadcast "si e'
- * liberato un posto" (vedi broadcastFreedSlot in lib/webPush.ts).
- * Stessa identica iscrizione push di PushNotificationToggle (area
- * "Notifiche" nel profilo, usata anche per i promemoria appuntamento) —
- * non una seconda coda separata: chi la attiva qui la vede attiva anche
- * nel profilo, e viceversa. Solo una presentazione diversa, pensata per
- * essere trovata nel momento giusto (in Home, non solo nel profilo).
+ * Card nel profilo cliente (sotto "Notifiche") per attivare la notifica
+ * broadcast "si e' liberato un posto" (vedi broadcastFreedSlot in
+ * lib/webPush.ts). Prima stava in Home: spostata nel profilo su richiesta
+ * del professionista. Stessa identica iscrizione push di
+ * PushNotificationToggle (usata anche per i promemoria appuntamento) —
+ * non una seconda coda separata.
  *
  * "Non avvisarmi più" non tocca l'iscrizione push (spegnerebbe anche i
  * promemoria, e usePushSubscription la riattiverebbe comunque da solo al

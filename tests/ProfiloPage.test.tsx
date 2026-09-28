@@ -20,6 +20,17 @@ const mockGetClientEmail = jest.fn();
 jest.mock('@/lib/clients', () => ({
   getClientName: (...args: unknown[]) => mockGetClientName(...args),
   getClientEmail: (...args: unknown[]) => mockGetClientEmail(...args),
+  getFreedSlotAlertsEnabled: (...args: unknown[]) => mockGetFreedSlotAlertsEnabled(...args),
+}));
+const mockGetFreedSlotAlertsEnabled = jest.fn();
+
+// FreedSlotAlertCard ha i suoi test dedicati (tests/FreedSlotAlertCard.test.tsx):
+// qui basta un doppio che mostri la preferenza iniziale ricevuta.
+jest.mock('@/app/components/FreedSlotAlertCard', () => ({
+  __esModule: true,
+  default: ({ initialAlertsEnabled }: { initialAlertsEnabled: boolean }) => (
+    <div data-testid="freed-slot-alert-card" data-enabled={String(initialAlertsEnabled)} />
+  ),
 }));
 
 const mockLogoutClientAction = jest.fn();
@@ -164,5 +175,18 @@ describe('ProfiloPage', () => {
 
     const form = screen.getByTestId('email-form');
     expect(form).toHaveAttribute('data-initial-email', '');
+  });
+
+  it('richiesta del professionista: la card "si e liberato un posto" sta nel profilo, con la preferenza reale del cliente', async () => {
+    mockCookieGet.mockReturnValue({ value: 'token-valido' });
+    mockVerifyClientSessionToken.mockResolvedValue({ phone: '393664571614' });
+    mockGetClientName.mockResolvedValue('Simone Matera');
+    mockGetClientEmail.mockResolvedValue('simone@esempio.it');
+    mockGetFreedSlotAlertsEnabled.mockResolvedValue(false);
+
+    render(await ProfiloPage());
+
+    expect(screen.getByTestId('freed-slot-alert-card')).toHaveAttribute('data-enabled', 'false');
+    expect(mockGetFreedSlotAlertsEnabled).toHaveBeenCalledWith('393664571614');
   });
 });

@@ -672,6 +672,22 @@ successo con `reset_code_expires_at` se l'SQL non viene davvero eseguito
 (qui il broadcast si fermerebbe per tutti, senza errori visibili al
 cliente).
 
+"Prossimo appuntamento" in Home cliente e' ora un biglietto
+(`NextAppointmentTicket`, stile carta d'imbarco): stessi dati di prima
+(`findActiveAppointments`), piu' un conto alla rovescia dal vivo
+(`Countdown`, "--" fino al mount per non avere errori di idratazione tra
+orologio server e telefono) e "Aggiungi al calendario". Quest'ultimo e'
+un `<a>` verso una route vera, `app/account/calendario/[id]/route.ts`,
+non un blob generato nel browser: su iOS Safari e' l'unico modo
+affidabile perche' il telefono proponga "Aggiungi al calendario". La
+route riverifica la sessione e che l'appuntamento sia di quel cliente
+(404 altrimenti), e genera il file con `buildIcsEvent` (`lib/icsEvent.ts`,
+nessuna libreria, orari in UTC, promemoria un'ora prima incluso). LOCATION
+e' solo il nome del salone: nessun indirizzo configurato, non inventato.
+Nello stesso ciclo, su richiesta del professionista, `FreedSlotAlertCard`
+("Si libera un posto?") e' stata spostata dalla Home al profilo, sotto
+"Notifiche".
+
 ## Prossimi anelli, in ordine
 
 1. Whitelist esplicita e protocollo di escalation come logica vera,
